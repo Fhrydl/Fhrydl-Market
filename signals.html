@@ -39,7 +39,9 @@
     <select id="sigCatFilter" onchange="renderSignals()" style="width:auto;min-width:140px"><option value="ALL">Semua Kategori</option><option value="Major">Major</option><option value="Minor">Minor</option><option value="Exotic">Exotic</option><option value="Metals">Metals</option><option value="Energy">Energy</option><option value="Indices">Indices</option><option value="Crypto">Crypto</option><option value="Stocks">Stocks</option></select>
     <select id="sigDirFilter" onchange="renderSignals()" style="width:auto;min-width:120px"><option value="ALL">Semua Arah</option><option value="BUY">BUY</option><option value="SELL">SELL</option><option value="WAIT">WAIT</option></select>
     <select id="sigTfFilter" onchange="renderSignals()" style="width:auto;min-width:100px"><option value="ALL">Semua TF</option><option value="M15">M15</option><option value="H1">H1</option><option value="H4">H4</option><option value="D1">D1</option></select>
+    <select id="sigStatusFilter" onchange="renderSignals()" style="width:auto;min-width:135px"><option value="ALL">Semua Pasar</option><option value="OPEN">Pasar Buka</option><option value="CLOSED">Pasar Tutup</option></select>
   </div>
+  <div class="alert-strip" id="marketStatusBanner" style="display:none"></div>
   <div class="signal-grid" id="signalsGrid"></div>
 </div>
 </main>
