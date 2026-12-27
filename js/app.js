@@ -530,8 +530,6 @@
           showToast(err.message || 'Gagal memutuskan akun MT5', 'err');
         }
       };
-      const whEl = document.getElementById('mt5WebhookUrl');
-      if (whEl) whEl.value = `${window.location.origin}/api/mt5-webhook`;
       if (window.FHRYDL_LIVE) window.FHRYDL_LIVE.refreshAccount();
     }
     if (PAGE === 'history') {

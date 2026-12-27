@@ -57,23 +57,15 @@
     </div>
   </div>
 </div>
-<div class="card" style="margin-top:16px">
-  <div class="card-head"><h2>Posisi Terbuka MT5 (Real-Time)</h2><span class="muted">Sinkron otomatis via Supabase Realtime</span></div>
-  <div class="table-wrap">
-    <table>
-      <thead><tr><th>Ticket</th><th>Simbol</th><th>Tipe</th><th>Lot</th><th>Open</th><th>Current</th><th>Profit</th></tr></thead>
-      <tbody id="mt5-positions-body"><tr><td colspan="7" class="muted">Hubungkan akun MT5 dan jalankan EA Bridge untuk melihat posisi terbuka secara real-time.</td></tr></tbody>
-    </table>
+  <div class="card" style="margin-top:16px">
+    <div class="card-head"><h2>Posisi Terbuka MT5 (Real-Time)</h2><span class="muted">Sinkron otomatis 24/7</span></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Ticket</th><th>Simbol</th><th>Tipe</th><th>Lot</th><th>Open</th><th>Current</th><th>Profit</th></tr></thead>
+        <tbody id="mt5-positions-body"><tr><td colspan="7" class="muted">Tautkan akun MT5 Anda di atas untuk melihat posisi terbuka secara real-time.</td></tr></tbody>
+      </table>
+    </div>
   </div>
-</div>
-<div class="card" style="margin-top:16px">
-  <div class="card-head"><h2>Bridge Terminal MetaTrader 5 (EA)</h2><a class="btn sm amber" href="mt5-ea/FhrydlBridge.mq5" download="FhrydlBridge.mq5">Download FhrydlBridge.mq5</a></div>
-  <p class="muted" style="margin-bottom:10px;font-size:0.82rem">Pasang EA <code>FhrydlBridge.mq5</code> di terminal MetaTrader 5 akun asli Anda agar saldo, equity, margin, posisi terbuka, dan harga broker masuk 100% real-time ke website ini.</p>
-  <div class="field">
-    <label for="mt5WebhookUrl">URL Webhook MT5 (izinkan di MT5 → Tools → Options → Expert Advisors → Allow WebRequest)</label>
-    <div style="display:flex;gap:8px"><input type="text" id="mt5WebhookUrl" readonly value="https://fhrydl-market.vercel.app/api/mt5-webhook"><button type="button" class="sm secondary" onclick="copyText(document.getElementById('mt5WebhookUrl').value, 'URL Webhook disalin')">Salin</button></div>
-  </div>
-</div>
 </main>
     <div id="footerSlot"></div>
   </div>

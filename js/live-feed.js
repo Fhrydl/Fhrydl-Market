@@ -169,7 +169,7 @@
       const updatedEl = document.getElementById('mt5-updated');
       if (updatedEl) updatedEl.textContent = '-';
       const posEl = document.getElementById('mt5-positions-body');
-      if (posEl) posEl.innerHTML = '<tr><td colspan="7" class="muted">Hubungkan akun MT5 dan jalankan EA Bridge untuk melihat posisi terbuka secara real-time.</td></tr>';
+      if (posEl) posEl.innerHTML = '<tr><td colspan="7" class="muted">Tautkan akun MT5 Anda di atas untuk melihat posisi terbuka secara real-time.</td></tr>';
 
       window.dispatchEvent(new CustomEvent('fhrydl:mt5-update', { detail: null }));
       return;
@@ -183,14 +183,14 @@
 
     if (pill) {
       pill.className = hasEaData ? 'pill live' : 'pill demo';
-      pill.textContent = hasEaData ? `TERHUBUNG (${acc.account_type || 'REAL'})` : 'MENUNGGU EA';
+      pill.textContent = hasEaData ? `TERHUBUNG (${acc.account_type || 'REAL'})` : 'MENUNGGU SINKRON';
     }
     if (disc) disc.classList.remove('hidden');
     if (msg) {
       msg.className = hasEaData ? 'status ok' : 'status err';
       msg.textContent = hasEaData
         ? `Terhubung Real-Time: ${acc.login} @ ${acc.server}${acc.name ? ' (' + acc.name + ')' : ''}`
-        : `Akun ${acc.login} @ ${acc.server} tertaut. Jalankan FhrydlBridge.mq5 di MT5 Anda agar saldo & posisi asli masuk real-time.`;
+        : `Akun ${acc.login} @ ${acc.server} tertaut. Masukkan Password Investor untuk sinkronisasi otomatis 24/7.`;
     }
     if (metaEl) {
       metaEl.textContent = `${acc.account_type || 'REAL'} · ${acc.login} @ ${acc.server}${acc.leverage ? ' · 1:' + acc.leverage : ''}`;
