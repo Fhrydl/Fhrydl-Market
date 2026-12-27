@@ -443,19 +443,7 @@
             (st==='ALL'||(st==='OPEN'?isOpen:!isOpen));
         }).sort((a,b)=>b.conf-a.conf);
 
-        const banner = document.getElementById('marketStatusBanner');
-        if (banner) {
-          const openCount = list.filter(s => getMarketStatus(s.cat).open).length;
-          const closedCount = list.length - openCount;
-          if (!list.length) {
-            banner.style.display = 'none';
-          } else {
-            banner.style.display = 'flex';
-            banner.innerHTML = closedCount > 0
-              ? `<span>⚠️ <strong>${closedCount} sinyal</strong> berasal dari pasar yang sedang <strong>TUTUP</strong> (${openCount} pasar buka saat ini).</span><span class="badge ${openCount>0?'buy':'sell'}">${openCount} BUKA · ${closedCount} TUTUP</span>`
-              : `<span>✅ Semua <strong>${openCount} sinyal</strong> yang tampil berada di pasar yang sedang <strong>BUKA</strong>.</span><span class="badge buy">SEMUA BUKA</span>`;
-          }
-        }
+        
 
         document.getElementById('signalsGrid').innerHTML = list.length ? list.map(signalCardHtml).join('') : '<p class="muted">Tidak ada sinyal sesuai filter.</p>';
       };
