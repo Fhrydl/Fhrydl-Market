@@ -1,0 +1,478 @@
+// FHRYDL MARKET — Shared UI & Page Controllers
+(function () {
+  const PAGE = document.body.dataset.page || '';
+  const TIMEFRAMES = ['M15','H1','H4','D1'];
+  const SYM_CATS = ['ALL','Major','Minor','Exotic','Metals','Energy','Indices','Crypto','Stocks'];
+
+  function seeded(idx, salt = 1) {
+    const x = Math.sin(idx * 12.9898 + salt * 78.233) * 43758.5453;
+    return x - Math.floor(x);
+  }
+  function lsGet(k, fb = null) {
+    try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fb; } catch (e) { return fb; }
+  }
+  function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  function lsDel(k) { try { localStorage.removeItem(k); } catch (e) {} }
+  function fmtPrice(p, d) { return Number(p).toFixed(d); }
+
+  const symbols = (window.RAW_SYMBOLS || []).map((r, i) => {
+    const [symbol, cat, price, digits, pip, spread] = r;
+    const chg = Number(((seeded(i, 2) - 0.46) * 2.4).toFixed(2));
+    const rsi = Math.round(28 + seeded(i, 3) * 48);
+    const macd = seeded(i, 4) > 0.48 ? 'BULLISH' : 'BEARISH';
+    const emaTrend = chg > 0.25 ? 'UPTREND' : (chg < -0.25 ? 'DOWNTREND' : 'SIDEWAYS');
+    let signal = 'WAIT', conf = Math.round(52 + seeded(i, 5) * 42);
+    if (rsi < 44 && macd === 'BULLISH') { signal = 'BUY'; conf = Math.max(conf, 76); }
+    else if (rsi > 56 && macd === 'BEARISH') { signal = 'SELL'; conf = Math.max(conf, 76); }
+    else if (chg > 0.4 && macd === 'BULLISH') { signal = 'BUY'; conf = Math.max(conf, 72); }
+    else if (chg < -0.4 && macd === 'BEARISH') { signal = 'SELL'; conf = Math.max(conf, 72); }
+    else conf = Math.min(conf, 66);
+    const slPips = cat === 'Crypto' ? 85 : cat === 'Indices' ? 60 : cat === 'Metals' ? 45 : 28;
+    const dir = signal === 'SELL' ? -1 : 1;
+    return {
+      symbol, cat, price, digits, pip, spread, change: chg, rsi, macd, emaTrend, signal, conf,
+      tf: TIMEFRAMES[i % TIMEFRAMES.length],
+      entry: price, sl: price - dir * slPips * pip,
+      tp1: price + dir * slPips * 1.2 * pip,
+      tp2: price + dir * slPips * 2.0 * pip,
+      tp3: price + dir * slPips * 3.0 * pip,
+      slPips, adx: Math.round(18 + seeded(i, 6) * 28),
+      stoch: Math.round(15 + seeded(i, 7) * 70),
+      atr: Number((slPips * 0.6 * pip).toFixed(digits))
+    };
+  });
+
+  const state = {
+    symbols,
+    news: (window.DEFAULT_NEWS || []).map(n => ({ ...n })),
+    history: window.DEFAULT_HISTORY || [],
+    symCat: 'ALL',
+    liveTick: true,
+    masterNewsAlert: true,
+    mt5: lsGet('fhrydl_mt5_demo', null)
+  };
+
+  window.refreshIcons = function () {
+    if (window.lucide && typeof window.lucide.createIcons === 'function') window.lucide.createIcons();
+  };
+  window.showToast = function (msg, type = 'ok') {
+    let wrap = document.getElementById('toastWrap');
+    if (!wrap) {
+      wrap = document.createElement('div');
+      wrap.id = 'toastWrap';
+      wrap.className = 'toast-wrap';
+      document.body.appendChild(wrap);
+    }
+    const el = document.createElement('div');
+    el.className = 'toast ' + type;
+    el.textContent = msg;
+    wrap.appendChild(el);
+    setTimeout(() => el.remove(), 3200);
+  };
+  window.openModal = function (id) {
+    const el = document.getElementById(id);
+    if (el) el.classList.remove('hidden');
+  };
+  window.closeModal = function (id) {
+    const el = document.getElementById(id);
+    if (el) el.classList.add('hidden');
+  };
+  window.openDonateModal = function () { openModal('donateModal'); };
+  window.copyText = function (txt, label = 'Disalin') {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(() => showToast(label, 'ok')).catch(() => fallbackCopy(txt, label));
+    } else fallbackCopy(txt, label);
+  };
+  function fallbackCopy(txt, label) {
+    const ta = document.createElement('textarea');
+    ta.value = txt; document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); showToast(label, 'ok'); } catch (e) {}
+    ta.remove();
+  }
+  window.toggleSidebar = function (force) {
+    const sb = document.getElementById('sidebar');
+    const bd = document.getElementById('sidebarBackdrop');
+    if (!sb || !bd) return;
+    const open = typeof force === 'boolean' ? force : !sb.classList.contains('open');
+    sb.classList.toggle('open', open);
+    bd.classList.toggle('show', open);
+  };
+
+  function footerHtml() {
+    return `
+      <footer class="page-footer">
+        <div class="footer-legal-links">
+          <a class="footer-link" href="terms.html">Syarat dan Ketentuan</a>
+          <a class="footer-link" href="agreement.html">Persetujuan Pengguna</a>
+          <a class="footer-link" href="privacy.html">Kebijakan Privasi</a>
+          <a class="footer-link" href="faq.html">FAQ</a>
+        </div>
+        <p class="footer-copy">© 2026 Fahriyadhil Uhya. Hak cipta dilindungi.</p>
+        <p class="info-sent"><small>Created by Fhrydl · FHRYDLMARKET.VERCEL.APP</small></p>
+        <div class="footer-socials" aria-label="Media sosial">
+          <a class="social-link" href="https://instagram.com/hyyfhri" target="_blank" rel="noopener noreferrer" title="Instagram: @hyyfhri" aria-label="Instagram @hyyfhri">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/></svg>
+          </a>
+          <a class="social-link" href="https://wa.me/62882016233203" target="_blank" rel="noopener noreferrer" title="WhatsApp: 62882016233203" aria-label="WhatsApp">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/></svg>
+          </a>
+          <a class="social-link" href="https://t.me/Fhrydl" target="_blank" rel="noopener noreferrer" title="Telegram: @Fhrydl" aria-label="Telegram">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M20.665 3.717l-17.73 6.837c-1.21.486-1.203 1.161-.222 1.462l4.552 1.42 10.532-6.645c.498-.303.953-.14.579.192l-8.533 7.701h-.002l.002.001-.314 4.692c.46 0 .663-.211.921-.46l2.211-2.15 4.599 3.397c.848.467 1.457.227 1.668-.785l3.019-14.228c.309-1.239-.473-1.8-1.282-1.434z"/></svg>
+          </a>
+          <a class="social-link" href="https://discord.gg/fJA8KKxD" target="_blank" rel="noopener noreferrer" title="Discord: @fhrydl_" aria-label="Discord">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg>
+          </a>
+          <a class="social-link" href="https://github.com/Fhrydl" target="_blank" rel="noopener noreferrer" title="GitHub: Fhrydl" aria-label="GitHub">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>
+          </a>
+        </div>
+        <button type="button" class="btn-donate" onclick="openDonateModal()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7Z"/></svg>
+          <span>Donasi</span>
+        </button>
+      </footer>
+      <div class="modal-backdrop hidden" id="donateModal" role="dialog" aria-modal="true" onclick="if(event.target===this)closeModal('donateModal')">
+        <div class="modal-card sm">
+          <button type="button" class="modal-close" onclick="closeModal('donateModal')" aria-label="Tutup">&times;</button>
+          <h3>Donasi</h3>
+          <p class="muted" style="margin:6px 0 8px;font-weight:600">seikhlasnya hehe</p>
+          <div class="donate-img-wrap"><img src="https://i.ibb.co.com/ch7P2rJL/IMG-9970.jpg" alt="QR Donasi Fhrydl" loading="lazy"></div>
+        </div>
+      </div>
+    `;
+  }
+
+  function injectFooter() {
+    const slot = document.getElementById('footerSlot');
+    if (slot) slot.innerHTML = footerHtml();
+  }
+
+  function injectShell() {
+    const shellSlot = document.getElementById('sidebarSlot');
+    if (!shellSlot) return;
+    const activeCount = state.symbols.filter(s => s.signal !== 'WAIT').length;
+    const highNews = state.news.filter(n => n.impact === 'HIGH').length;
+    const item = (href, key, icon, label, badge) =>
+      `<a class="nav-item ${PAGE === key ? 'active' : ''}" href="${href}" style="text-decoration:none"><span class="nav-icon"><i data-lucide="${icon}"></i></span><span>${label}</span>${badge ? `<span class="nav-badge">${badge}</span>` : ''}</a>`;
+
+    shellSlot.innerHTML = `
+      <aside class="sidebar" id="sidebar" aria-label="Menu navigasi">
+        <div class="sidebar-brand">
+          <div class="sidebar-logo">FM</div>
+          <div class="sidebar-brand-text">
+            <strong>FHRYDL MARKET</strong>
+            <span>MT5 Signal Hub</span>
+          </div>
+        </div>
+        <nav class="sidebar-nav">
+          <div>
+            <div class="nav-group-label">Utama</div>
+            <div class="nav-list">
+              ${item('dashboard.html','dashboard','layout-dashboard','Dashboard')}
+              ${item('signals.html','signals','zap','Sinyal Live',activeCount)}
+              ${item('symbols.html','symbols','globe','Simbol MT5',state.symbols.length)}
+              ${item('news.html','news','newspaper','News & Prediksi',highNews)}
+            </div>
+          </div>
+          <div>
+            <div class="nav-group-label">Analisa & Bridge</div>
+            <div class="nav-list">
+              ${item('indicators.html','indicators','trending-up','Indikator MTF')}
+              ${item('mt5.html','mt5','link-2','Akun MT5')}
+              ${item('history.html','history','history','Riwayat & Stats')}
+              ${item('calculator.html','calculator','calculator','Kalkulator Lot')}
+            </div>
+          </div>
+          <div>
+            <div class="nav-group-label">Akun</div>
+            <div class="nav-list">
+              ${item('settings.html','settings','settings','Pengaturan')}
+              <button type="button" class="nav-item" onclick="window.FHRYDL_AUTH.logout()"><span class="nav-icon"><i data-lucide="log-out"></i></span><span>Logout</span></button>
+            </div>
+          </div>
+        </nav>
+      </aside>
+      <div class="sidebar-backdrop" id="sidebarBackdrop" onclick="toggleSidebar(false)"></div>
+    `;
+  }
+
+  function renderTicker() {
+    const el = document.getElementById('tickerTrack');
+    if (!el) return;
+    const html = state.symbols.slice(0, 14).map(s => {
+      const cls = s.change >= 0 ? 'tick-up' : 'tick-dn';
+      return `<span class="tick-item" onclick="window.location.href='indicators.html?sym=${s.symbol}'">${s.symbol} <strong>${fmtPrice(s.price, s.digits)}</strong> <span class="${cls}">${s.change >= 0 ? '+' : ''}${s.change.toFixed(2)}%</span></span>`;
+    }).join('');
+    el.innerHTML = html + html;
+  }
+
+  function updateClock() {
+    const pill = document.getElementById('clockPill');
+    const now = new Date();
+    const wib = new Date(now.getTime() + (now.getTimezoneOffset() + 420) * 60000);
+    const h = wib.getHours();
+    if (pill) pill.textContent = `${String(h).padStart(2,'0')}:${String(wib.getMinutes()).padStart(2,'0')} WIB`;
+    const sg = document.getElementById('sessionGrid');
+    if (sg) {
+      const sessions = [
+        { name:'Sydney', range:'04:00-13:00', open:h>=4&&h<13 },
+        { name:'Tokyo', range:'06:00-15:00', open:h>=6&&h<15 },
+        { name:'London', range:'14:00-23:00', open:h>=14&&h<23 },
+        { name:'New York', range:'19:00-04:00', open:h>=19||h<4 }
+      ];
+      sg.innerHTML = sessions.map(s => `<div class="session-box ${s.open?'open':''}"><div style="display:flex;justify-content:space-between;align-items:center"><strong>${s.name}</strong><span class="badge ${s.open?'buy':'wait'}">${s.open?'OPEN':'TUTUP'}</span></div><div class="muted" style="margin-top:4px;font-size:0.65rem">${s.range} WIB</div></div>`).join('');
+    }
+  }
+
+  function signalCardHtml(s) {
+    const cCls = s.signal==='BUY'?'buy-card':s.signal==='SELL'?'sell-card':'wait-card';
+    const bCls = s.signal==='BUY'?'buy':s.signal==='SELL'?'sell':'wait';
+    const fCls = s.signal==='BUY'?'high':s.signal==='SELL'?'sell':'';
+    return `<div class="signal-card ${cCls}">
+      <div class="signal-top"><div><div class="sym-name">${s.symbol}</div><div class="muted">${s.cat} · ${s.tf} · RSI ${s.rsi}</div></div><span class="badge ${bCls}">${s.signal}</span></div>
+      <div class="price-grid">
+        <div><span>ENTRY</span><strong>${fmtPrice(s.entry,s.digits)}</strong></div>
+        <div><span>STOP LOSS</span><strong class="text-bad">${fmtPrice(s.sl,s.digits)}</strong></div>
+        <div><span>TP 1</span><strong class="text-good">${fmtPrice(s.tp1,s.digits)}</strong></div>
+        <div><span>TP 2</span><strong class="text-good">${fmtPrice(s.tp2,s.digits)}</strong></div>
+      </div>
+      <div><div style="display:flex;justify-content:space-between;font-size:0.68rem;font-weight:700;margin-bottom:4px"><span>Skor Indikator</span><span>${s.conf}%</span></div><div class="conf-bar"><div class="conf-fill ${fCls}" style="width:${s.conf}%"></div></div></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <a class="btn sm" href="indicators.html?sym=${s.symbol}">Chart</a>
+        <button type="button" class="sm secondary" onclick="copySignal('${s.symbol}')">Salin</button>
+        <a class="btn sm amber" href="calculator.html?sym=${s.symbol}&sl=${s.slPips}">Lot</a>
+      </div>
+    </div>`;
+  }
+
+  window.copySignal = function (sym) {
+    const s = state.symbols.find(x => x.symbol === sym);
+    if (!s) return;
+    copyText(`FHRYDL MARKET | ${s.symbol} (${s.tf})\nArah: ${s.signal} (${s.conf}%)\nEntry: ${fmtPrice(s.entry,s.digits)}\nSL: ${fmtPrice(s.sl,s.digits)}\nTP1: ${fmtPrice(s.tp1,s.digits)}\nTP2: ${fmtPrice(s.tp2,s.digits)}`, `Sinyal ${s.symbol} disalin`);
+  };
+
+  function drawEquity() {
+    const canvas = document.getElementById('equityCanvas');
+    if (!canvas) return;
+    const rect = canvas.parentElement.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.max(260, rect.width), h = Math.max(180, rect.height);
+    canvas.width = w * dpr; canvas.height = h * dpr;
+    const ctx = canvas.getContext('2d'); ctx.scale(dpr, dpr);
+    const pts = [0,38,72,54,118,165,142,227,312,284,369,454,488];
+    const pad = { l:42, r:16, t:18, b:26 }, maxV = Math.max(...pts)*1.1;
+    ctx.strokeStyle = '#e5e9ef'; ctx.lineWidth = 1;
+    for (let i=0;i<=4;i++){
+      const y = pad.t + (h-pad.t-pad.b)*(i/4);
+      ctx.beginPath(); ctx.moveTo(pad.l,y); ctx.lineTo(w-pad.r,y); ctx.stroke();
+      ctx.fillStyle='#5b6472'; ctx.font='600 10px "IBM Plex Mono",monospace';
+      ctx.fillText('+'+Math.round(maxV*(1-i/4)), 6, y+3);
+    }
+    const xs = (w-pad.l-pad.r)/(pts.length-1);
+    const yp = v => pad.t + (h-pad.t-pad.b)*(1-v/maxV);
+    ctx.beginPath(); ctx.moveTo(pad.l, yp(0));
+    pts.forEach((v,i)=>ctx.lineTo(pad.l+i*xs, yp(v)));
+    ctx.lineTo(pad.l+(pts.length-1)*xs, h-pad.b); ctx.closePath();
+    ctx.fillStyle='rgba(133,211,223,0.28)'; ctx.fill();
+    ctx.beginPath();
+    pts.forEach((v,i)=>{ const x=pad.l+i*xs, y=yp(v); i?ctx.lineTo(x,y):ctx.moveTo(x,y); });
+    ctx.strokeStyle='#1e1e1e'; ctx.lineWidth=2.5; ctx.stroke();
+  }
+
+  function drawCandles(s) {
+    const canvas = document.getElementById('indCandleCanvas');
+    if (!canvas || !s) return;
+    const rect = canvas.parentElement.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.max(280, rect.width), h = Math.max(220, rect.height);
+    canvas.width = w*dpr; canvas.height = h*dpr;
+    const ctx = canvas.getContext('2d'); ctx.scale(dpr, dpr);
+    const count = 34, bars = [];
+    let cur = s.price - (s.signal==='BUY'?12:-12)*s.pip;
+    for (let i=0;i<count;i++){
+      const move = (Math.sin(i*1.7+s.rsi)*1.8 + (s.signal==='BUY'?0.45:-0.45))*s.pip;
+      const open = cur, close = i===count-1 ? s.price : open+move;
+      bars.push({ open, close, high: Math.max(open,close)+Math.abs(Math.sin(i*2.3))*2*s.pip, low: Math.min(open,close)-Math.abs(Math.cos(i*1.9))*2*s.pip });
+      cur = close;
+    }
+    let minP = Math.min(...bars.map(b=>b.low), s.sl, s.tp1);
+    let maxP = Math.max(...bars.map(b=>b.high), s.sl, s.tp1);
+    const padP = (maxP-minP)*0.08 || s.pip*5; minP -= padP; maxP += padP;
+    const pad = { l:12, r:64, t:16, b:18 }, pw = w-pad.l-pad.r, ph = h-pad.t-pad.b;
+    const yOf = p => pad.t + ph*(1-(p-minP)/(maxP-minP));
+    const step = pw/count, cw = Math.max(4, step*0.58);
+    bars.forEach((b,i)=>{
+      const x = pad.l+i*step+step/2, up = b.close>=b.open;
+      ctx.strokeStyle = ctx.fillStyle = up ? '#1b873f' : '#e53935'; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(x, yOf(b.high)); ctx.lineTo(x, yOf(b.low)); ctx.stroke();
+      const yt = yOf(Math.max(b.open,b.close)), yb = yOf(Math.min(b.open,b.close));
+      ctx.fillRect(x-cw/2, yt, cw, Math.max(2, yb-yt));
+    });
+    const hline = (p, c, lbl) => {
+      const y = yOf(p); ctx.save(); ctx.setLineDash([4,4]); ctx.strokeStyle=c; ctx.lineWidth=1.4;
+      ctx.beginPath(); ctx.moveTo(pad.l,y); ctx.lineTo(w-pad.r,y); ctx.stroke(); ctx.restore();
+      ctx.fillStyle=c; ctx.font='700 9px "IBM Plex Mono",monospace'; ctx.fillText(lbl, pad.l+4, y-4);
+    };
+    hline(s.tp1,'#1b873f','TP1'); hline(s.sl,'#e53935','SL');
+  }
+
+  function initPage() {
+    if (PAGE === 'dashboard') {
+      const active = state.symbols.filter(s=>s.signal!=='WAIT');
+      document.getElementById('kpiActiveSignals').textContent = active.length;
+      document.getElementById('kpiBuySellSub').textContent = `${active.filter(s=>s.signal==='BUY').length} BUY · ${active.filter(s=>s.signal==='SELL').length} SELL`;
+      document.getElementById('kpiHighImpact').textContent = `${state.news.filter(n=>n.impact==='HIGH').length} High Impact`;
+      document.getElementById('kpiSymbols').textContent = state.symbols.length;
+      document.getElementById('kpiMt5Status').textContent = state.mt5 ? `Tertaut: ${state.mt5.login}` : 'MT5 Belum Tertaut';
+      const n0 = state.news[0];
+      document.getElementById('dashNextNews').textContent = `${n0.time} · ${n0.cur} ${n0.event} (${n0.pred})`;
+      document.getElementById('dashTopSignals').innerHTML = [...active].sort((a,b)=>b.conf-a.conf).slice(0,6).map(signalCardHtml).join('');
+      drawEquity(); updateClock();
+    }
+    if (PAGE === 'signals') {
+      window.renderSignals = function () {
+        const q = (document.getElementById('sigSearch').value||'').toUpperCase().trim();
+        const cat = document.getElementById('sigCatFilter').value;
+        const dir = document.getElementById('sigDirFilter').value;
+        const tf = document.getElementById('sigTfFilter').value;
+        const list = state.symbols.filter(s => (!q||s.symbol.includes(q)) && (cat==='ALL'||s.cat===cat) && (dir==='ALL'||s.signal===dir) && (tf==='ALL'||s.tf===tf)).sort((a,b)=>b.conf-a.conf);
+        document.getElementById('signalsGrid').innerHTML = list.length ? list.map(signalCardHtml).join('') : '<p class="muted">Tidak ada sinyal sesuai filter.</p>';
+      };
+      renderSignals();
+    }
+    if (PAGE === 'symbols') {
+      window.setSymCat = function (c) { state.symCat = c; renderSymTabs(); renderSymbols(); };
+      function renderSymTabs() {
+        document.getElementById('symCatTabs').innerHTML = SYM_CATS.map(c=>`<button type="button" class="tab-btn ${state.symCat===c?'active':''}" onclick="setSymCat('${c}')">${c==='ALL'?'Semua':c}</button>`).join('');
+      }
+      window.renderSymbols = function () {
+        const q = (document.getElementById('symSearch').value||'').toUpperCase().trim();
+        const sort = document.getElementById('symSort').value;
+        let list = state.symbols.filter(s => (state.symCat==='ALL'||s.cat===state.symCat) && (!q||s.symbol.includes(q)||s.cat.toUpperCase().includes(q)));
+        if (sort==='conf') list.sort((a,b)=>b.conf-a.conf);
+        else if (sort==='change') list.sort((a,b)=>Math.abs(b.change)-Math.abs(a.change));
+        else list.sort((a,b)=>a.symbol.localeCompare(b.symbol));
+        document.getElementById('symFilteredCount').textContent = list.length;
+        document.getElementById('symbolsBody').innerHTML = list.map(s=>`<tr><td><strong>${s.symbol}</strong></td><td><span class="badge cat">${s.cat}</span></td><td class="num">${fmtPrice(s.price,s.digits)} / ${fmtPrice(s.price+s.spread*s.pip,s.digits)}</td><td class="num">${s.spread.toFixed(1)}</td><td class="num ${s.change>=0?'text-good':'text-bad'}">${s.change>=0?'+':''}${s.change.toFixed(2)}%</td><td class="num">${s.rsi}</td><td>${s.emaTrend}</td><td><span class="badge ${s.signal==='BUY'?'buy':s.signal==='SELL'?'sell':'wait'}">${s.signal}</span></td><td class="num"><strong>${s.conf}%</strong></td><td><a class="btn sm" href="indicators.html?sym=${s.symbol}">Chart</a></td></tr>`).join('');
+      };
+      renderSymTabs(); renderSymbols();
+    }
+    if (PAGE === 'news') {
+      window.renderNews = function () {
+        const imp = document.getElementById('newsImpactFilter').value;
+        const cur = document.getElementById('newsCurFilter').value;
+        const list = state.news.filter(n=>(imp==='ALL'||n.impact===imp)&&(cur==='ALL'||n.cur===cur));
+        document.getElementById('newsBody').innerHTML = list.map(n=>`<tr><td class="num"><strong>${n.time}</strong></td><td><span class="badge cat">${n.cur}</span></td><td><span class="badge ${n.impact==='HIGH'?'high':n.impact==='MED'?'med':'low'}">${n.impact}</span></td><td><strong>${n.event}</strong></td><td class="num">${n.prev}</td><td class="num">${n.forecast}</td><td><strong>${n.pred}</strong></td><td class="num text-good">${n.acc}%</td><td>${n.pairs}</td><td><button type="button" class="sm ${n.alert?'amber':'secondary'}" onclick="toggleNewsAlert('${n.id}')">${n.alert?'ON':'OFF'}</button></td></tr>`).join('');
+      };
+      window.toggleNewsAlert = function (id) { const n = state.news.find(x=>x.id===id); if(n){ n.alert=!n.alert; renderNews(); showToast(`${n.event}: Alert ${n.alert?'ON':'OFF'}`,'news'); } };
+      renderNews();
+    }
+    if (PAGE === 'indicators') {
+      const sel = document.getElementById('indSymbolSelect');
+      sel.innerHTML = state.symbols.map(s=>`<option value="${s.symbol}">${s.symbol} (${s.cat})</option>`).join('');
+      const qSym = new URLSearchParams(window.location.search).get('sym');
+      sel.value = (qSym && state.symbols.some(s=>s.symbol===qSym)) ? qSym : 'XAUUSD';
+      window.renderIndicators = function () {
+        const s = state.symbols.find(x=>x.symbol===sel.value) || state.symbols[0];
+        drawCandles(s);
+        const vb = document.getElementById('indVerdictBadge');
+        vb.className = 'badge '+(s.signal==='BUY'?'buy':s.signal==='SELL'?'sell':'wait');
+        vb.textContent = `${s.signal} (${s.conf}%)`;
+        document.getElementById('indPivotBox').innerHTML = `<div><span>ENTRY</span><strong>${fmtPrice(s.entry,s.digits)}</strong></div><div><span>SL</span><strong class="text-bad">${fmtPrice(s.sl,s.digits)}</strong></div><div><span>TP1</span><strong class="text-good">${fmtPrice(s.tp1,s.digits)}</strong></div><div><span>ATR</span><strong>${fmtPrice(s.atr,s.digits)}</strong></div>`;
+        const rows = [['EMA 20', s.emaTrend, s.signal],['EMA 50', s.emaTrend, s.signal],['RSI (14)', s.rsi, s.rsi<45?'BUY':s.rsi>55?'SELL':'WAIT'],['MACD', s.macd, s.macd==='BULLISH'?'BUY':'SELL'],['Stochastic', s.stoch, s.stoch<30?'BUY':s.stoch>70?'SELL':'WAIT'],['ADX (14)', s.adx, s.adx>25?s.signal:'WAIT']];
+        document.getElementById('indTableBody').innerHTML = rows.map(r=>`<tr><td><strong>${r[0]}</strong></td><td class="num">${r[1]}</td><td><span class="badge ${r[2]==='BUY'?'buy':r[2]==='SELL'?'sell':'wait'}">${r[2]}</span></td></tr>`).join('');
+      };
+      renderIndicators();
+    }
+    if (PAGE === 'mt5') {
+      function renderMt5() {
+        const pill = document.getElementById('mt5ConnPill'), disc = document.getElementById('mt5DisconnectBtn'), msg = document.getElementById('mt5StatusMsg');
+        if (state.mt5) {
+          pill.className='pill live'; pill.textContent='TERTAUT'; disc.classList.remove('hidden');
+          msg.className='status ok'; msg.textContent=`Tertaut ke ${state.mt5.login} @ ${state.mt5.server}`;
+          document.getElementById('mt5Bal').textContent='$2,540.00'; document.getElementById('mt5Eq').textContent='$2,612.45';
+          document.getElementById('mt5Margin').textContent='$184.20'; document.getElementById('mt5Free').textContent='$2,428.25';
+        } else {
+          pill.className='pill err'; pill.textContent='TERPUTUS'; disc.classList.add('hidden');
+          msg.className='status hidden'; msg.textContent='';
+          document.getElementById('mt5Bal').textContent='$0.00'; document.getElementById('mt5Eq').textContent='$0.00';
+          document.getElementById('mt5Margin').textContent='$0.00'; document.getElementById('mt5Free').textContent='$0.00';
+        }
+      }
+      window.connectMt5 = function (e) {
+        e.preventDefault();
+        state.mt5 = { login: document.getElementById('mt5Login').value.trim(), server: document.getElementById('mt5Server').value.trim() };
+        lsSet('fhrydl_mt5_demo', state.mt5); renderMt5(); showToast('Akun MT5 tertaut','ok');
+      };
+      window.disconnectMt5 = function () { state.mt5=null; lsDel('fhrydl_mt5_demo'); renderMt5(); showToast('Akun MT5 diputuskan','ok'); };
+      renderMt5();
+    }
+    if (PAGE === 'history') {
+      window.renderHistory = function () {
+        const f = document.getElementById('histFilter').value;
+        const rows = state.history.filter(h=>f==='ALL'||h.status===f);
+        const totalPips = state.history.reduce((a,b)=>a+b.pips,0);
+        const wins = state.history.filter(h=>h.pips>0);
+        document.getElementById('histTotalPips').textContent = (totalPips>=0?'+':'')+totalPips;
+        document.getElementById('histWinRate').textContent = Math.round((wins.length/state.history.length)*100)+'%';
+        document.getElementById('histCount').textContent = state.history.length;
+        document.getElementById('historyBody').innerHTML = rows.map(h=>`<tr><td class="num">${h.date}</td><td><strong>${h.symbol}</strong></td><td>${h.tf}</td><td><span class="badge ${h.dir==='BUY'?'buy':'sell'}">${h.dir}</span></td><td class="num">${h.entry}</td><td class="num">${h.exit}</td><td class="num ${h.pips>=0?'text-good':'text-bad'}">${h.pips>=0?'+':''}${h.pips}</td><td><span class="badge ${h.status==='TP HIT'?'buy':'sell'}">${h.status}</span></td></tr>`).join('');
+      };
+      renderHistory();
+    }
+    if (PAGE === 'calculator') {
+      const sel = document.getElementById('calcSymbol');
+      sel.innerHTML = state.symbols.map(s=>`<option value="${s.symbol}">${s.symbol} (${s.cat})</option>`).join('');
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('sym')) sel.value = params.get('sym');
+      if (params.get('sl')) document.getElementById('calcSlPips').value = params.get('sl');
+      window.runLotCalc = function () {
+        const s = state.symbols.find(x=>x.symbol===sel.value);
+        const bal = Math.max(1, parseFloat(document.getElementById('calcBalance').value)||0);
+        const rp = Math.max(0.1, parseFloat(document.getElementById('calcRiskPct').value)||0);
+        const sl = Math.max(1, parseFloat(document.getElementById('calcSlPips').value)||1);
+        const rr = Math.max(0.1, parseFloat(document.getElementById('calcRr').value)||1);
+        const pipVal = s ? (s.symbol.endsWith('JPY') ? 6.5 : (s.cat==='Indices'||s.cat==='Crypto'||s.cat==='Stocks') ? 1 : 10) : 10;
+        const risk = bal * (rp/100);
+        document.getElementById('resLot').textContent = Math.max(0.01, risk/(sl*pipVal)).toFixed(2);
+        document.getElementById('resRisk').textContent = '$'+risk.toFixed(2);
+        document.getElementById('resReward').textContent = '$'+(risk*rr).toFixed(2);
+        document.getElementById('resPipVal').textContent = '$'+pipVal.toFixed(2);
+      };
+      runLotCalc();
+    }
+    if (PAGE === 'settings') {
+      window.savePrefs = function () {
+        lsSet('fhrydl_prefs', {
+          tf: document.getElementById('prefDefaultTf').value,
+          risk: document.getElementById('prefDefaultRisk').value,
+          sound: document.getElementById('prefSound').checked
+        });
+        showToast('Preferensi trading disimpan','ok');
+      };
+    }
+    if (PAGE === 'faq') {
+      const faqs = [
+        ['Kapan waktu terbaik untuk trading Forex?', 'Volatilitas terbaik biasanya terjadi saat sesi London (14:00–23:00 WIB) dan overlap London–New York (19:00–23:00 WIB).'],
+        ['Bagaimana cara membaca skor sinyal?', 'Skor dihitung dari keselarasan indikator EMA, RSI, MACD, Stochastic, dan ADX. Semakin tinggi skor, semakin kuat konfirmasi tren.'],
+        ['Berapa risiko ideal per transaksi?', 'Disarankan 1%–2% dari total balance per posisi. Gunakan Kalkulator Lot sebelum membuka posisi di MT5.'],
+        ['Bagaimana menghadapi news High Impact?', 'Spread bisa melebar tajam saat NFP, CPI, atau FOMC. Pantau menu News & Prediksi dan selalu pasang Stop Loss.']
+      ];
+      document.getElementById('faqList').innerHTML = faqs.map((f,i)=>`<div class="faq-item ${i===0?'open':''}"><button type="button" class="faq-q" onclick="this.parentElement.classList.toggle('open')"><span>${f[0]}</span><span>▾</span></button><div class="faq-a">${f[1]}</div></div>`).join('');
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    injectFooter();
+    injectShell();
+    renderTicker();
+    updateClock();
+    setInterval(updateClock, 30000);
+    initPage();
+    refreshIcons();
+    window.addEventListener('resize', () => {
+      if (PAGE === 'dashboard') drawEquity();
+      if (PAGE === 'indicators' && window.renderIndicators) window.renderIndicators();
+    });
+  });
+})();

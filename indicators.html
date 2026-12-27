@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Indikator MTF — FHRYDL MARKET</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Quicksand:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.47.10/dist/umd/supabase.min.js"></script>
+<script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+<script src="js/config.js"></script>
+<script src="js/auth.js"></script>
+<style>html{visibility:hidden}</style>
+<script>window.FHRYDL_AUTH.requireAuth();</script>
+</head>
+<body data-page="indicators">
+<div class="app-shell">
+  <div id="sidebarSlot"></div>
+  <div class="main-wrap">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button type="button" class="menu-toggle" onclick="toggleSidebar()" aria-label="Buka menu"><i data-lucide="menu" class="ico-lg"></i></button>
+        <div class="topbar-title">Indikator MTF</div>
+      </div>
+      <div class="topbar-right">
+        <span class="pill demo hide-mobile"><span class="dot"></span>DEMO FEED</span>
+        <span class="pill info hide-mobile" id="clockPill">--:-- WIB</span>
+        <button type="button" class="icon-btn amber" onclick="window.FHRYDL_AUTH.logout()"><i data-lucide="log-out" class="ico"></i><span class="hide-mobile">Logout</span></button>
+      </div>
+    </header>
+    <div class="ticker-strip"><div class="ticker-track" id="tickerTrack"></div></div>
+    <main class="content">
+<div class="card accent-top">
+  <div class="card-head"><h2>Analisa Indikator & Chart</h2><select id="indSymbolSelect" onchange="renderIndicators()" style="width:auto;min-width:150px"></select></div>
+  <div class="grid-2-1">
+    <div class="chart-box"><canvas id="indCandleCanvas"></canvas></div>
+    <div class="card flat" style="margin:0;display:flex;flex-direction:column;gap:12px;justify-content:center;align-items:center">
+      <div class="kpi-label">Sinyal Konsensus</div>
+      <div id="indVerdictBadge" class="badge buy" style="font-size:0.9rem;padding:6px 16px">BUY</div>
+      <div id="indPivotBox" class="price-grid" style="width:100%"></div>
+    </div>
+  </div>
+</div>
+<div class="card"><div class="card-head"><h3>Ringkasan Indikator</h3></div><div class="table-wrap"><table style="min-width:340px"><thead><tr><th>Indikator</th><th>Nilai</th><th>Sinyal</th></tr></thead><tbody id="indTableBody"></tbody></table></div></div>
+</main>
+    <div id="footerSlot"></div>
+  </div>
+</div>
+<script src="js/data.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

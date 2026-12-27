@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Akun MT5 — FHRYDL MARKET</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Quicksand:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.47.10/dist/umd/supabase.min.js"></script>
+<script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+<script src="js/config.js"></script>
+<script src="js/auth.js"></script>
+<style>html{visibility:hidden}</style>
+<script>window.FHRYDL_AUTH.requireAuth();</script>
+</head>
+<body data-page="mt5">
+<div class="app-shell">
+  <div id="sidebarSlot"></div>
+  <div class="main-wrap">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button type="button" class="menu-toggle" onclick="toggleSidebar()" aria-label="Buka menu"><i data-lucide="menu" class="ico-lg"></i></button>
+        <div class="topbar-title">Akun MT5</div>
+      </div>
+      <div class="topbar-right">
+        <span class="pill demo hide-mobile"><span class="dot"></span>DEMO FEED</span>
+        <span class="pill info hide-mobile" id="clockPill">--:-- WIB</span>
+        <button type="button" class="icon-btn amber" onclick="window.FHRYDL_AUTH.logout()"><i data-lucide="log-out" class="ico"></i><span class="hide-mobile">Logout</span></button>
+      </div>
+    </header>
+    <div class="ticker-strip"><div class="ticker-track" id="tickerTrack"></div></div>
+    <main class="content">
+<div class="grid-2">
+  <div class="card accent-top">
+    <div class="card-head"><h2>Tautkan Akun MetaTrader 5</h2><span class="pill err" id="mt5ConnPill">TERPUTUS</span></div>
+    <form onsubmit="connectMt5(event)">
+      <div class="field"><label for="mt5Login">Nomor Akun / Login MT5</label><input type="text" id="mt5Login" placeholder="Contoh: 50123456" required></div>
+      <div class="field"><label for="mt5Server">Server Broker</label><input type="text" id="mt5Server" placeholder="Exness-MT5Real" required></div>
+      <div class="field"><label for="mt5Investor">Password Investor</label><input type="password" id="mt5Investor" placeholder="Read-only password"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="submit">Tautkan Akun</button><button type="button" class="danger hidden" id="mt5DisconnectBtn" onclick="disconnectMt5()">Putuskan</button></div>
+      <div id="mt5StatusMsg" class="status hidden"></div>
+    </form>
+  </div>
+  <div class="card accent-top">
+    <div class="card-head"><h2>Ringkasan Akun MT5</h2></div>
+    <div class="grid-2">
+      <div class="kpi-card cyan"><span class="kpi-label">Balance</span><span class="kpi-value" id="mt5Bal">$0.00</span></div>
+      <div class="kpi-card green"><span class="kpi-label">Equity</span><span class="kpi-value" id="mt5Eq">$0.00</span></div>
+      <div class="kpi-card"><span class="kpi-label">Margin</span><span class="kpi-value" id="mt5Margin">$0.00</span></div>
+      <div class="kpi-card amber"><span class="kpi-label">Free Margin</span><span class="kpi-value" id="mt5Free">$0.00</span></div>
+    </div>
+  </div>
+</div>
+</main>
+    <div id="footerSlot"></div>
+  </div>
+</div>
+<script src="js/data.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
