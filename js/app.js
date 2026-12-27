@@ -475,7 +475,7 @@
         const badge = document.getElementById('newsSourceBadge');
         if (badge) {
           badge.className = 'pill demo';
-          badge.textContent = 'Memuat Forex Factory...';
+          badge.textContent = 'Memuat berita...';
         }
         try {
           const r = await fetch('/api/live-news', { cache: 'no-store' });
