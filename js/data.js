@@ -98,16 +98,16 @@ window.RAW_SYMBOLS = [
 ];
 
 window.DEFAULT_NEWS = [
-  { id:'n1', time:'19:30 WIB', cur:'USD', impact:'HIGH', event:'Non-Farm Payrolls (NFP)', prev:'180K', forecast:'195K', pred:'VOLATILE / BULLISH USD', acc:86, pairs:'EURUSD, XAUUSD, USDJPY', alert:true },
-  { id:'n2', time:'20:30 WIB', cur:'USD', impact:'HIGH', event:'CPI (YoY)', prev:'2.6%', forecast:'2.5%', pred:'BEARISH USD', acc:84, pairs:'XAUUSD, GBPUSD, NAS100', alert:true },
-  { id:'n3', time:'01:00 WIB', cur:'USD', impact:'HIGH', event:'FOMC Rate Decision', prev:'4.75%', forecast:'4.50%', pred:'BULLISH XAU / EUR', acc:88, pairs:'EURUSD, XAUUSD, US30', alert:true },
-  { id:'n4', time:'19:15 WIB', cur:'EUR', impact:'HIGH', event:'ECB Interest Rate', prev:'3.40%', forecast:'3.15%', pred:'BEARISH EUR', acc:81, pairs:'EURUSD, EURJPY, EURGBP', alert:false },
-  { id:'n5', time:'14:00 WIB', cur:'GBP', impact:'MED', event:'UK GDP (MoM)', prev:'0.2%', forecast:'0.3%', pred:'BULLISH GBP', acc:79, pairs:'GBPUSD, GBPJPY', alert:false },
-  { id:'n6', time:'10:00 WIB', cur:'JPY', impact:'HIGH', event:'BOJ Policy Statement', prev:'0.25%', forecast:'0.25%', pred:'VOLATILE JPY', acc:77, pairs:'USDJPY, GBPJPY, EURJPY', alert:true },
-  { id:'n7', time:'07:30 WIB', cur:'AUD', impact:'MED', event:'Australia Employment Change', prev:'32.0K', forecast:'25.0K', pred:'NEUTRAL / BEARISH AUD', acc:75, pairs:'AUDUSD, AUDJPY', alert:false },
-  { id:'n8', time:'19:30 WIB', cur:'CAD', impact:'MED', event:'Canada Retail Sales', prev:'0.4%', forecast:'0.5%', pred:'BULLISH CAD', acc:76, pairs:'USDCAD, CADJPY', alert:false },
-  { id:'n9', time:'14:30 WIB', cur:'CHF', impact:'LOW', event:'Swiss CPI (MoM)', prev:'0.1%', forecast:'0.1%', pred:'NEUTRAL CHF', acc:73, pairs:'USDCHF, EURCHF', alert:false },
-  { id:'n10', time:'08:00 WIB', cur:'NZD', impact:'LOW', event:'RBNZ Business Outlook', prev:'41.2', forecast:'43.0', pred:'SLIGHT BULLISH NZD', acc:74, pairs:'NZDUSD, AUDNZD', alert:false }
+  { id:'n1', dayOffset:0, hour:19, minute:30, time:'19:30 WIB', cur:'USD', impact:'HIGH', event:'Non-Farm Payrolls (NFP)', prev:'180K', forecast:'195K', action:'SELL', actionPair:'XAUUSD', pred:'VOLATILE / BULLISH USD', acc:86, pairs:'EURUSD, XAUUSD, USDJPY', source:'Data Contoh (Lokal)', alert:true },
+  { id:'n2', dayOffset:0, hour:20, minute:30, time:'20:30 WIB', cur:'USD', impact:'HIGH', event:'CPI (YoY)', prev:'2.6%', forecast:'2.5%', action:'BUY', actionPair:'XAUUSD', pred:'BEARISH USD', acc:84, pairs:'XAUUSD, GBPUSD, NAS100', source:'Data Contoh (Lokal)', alert:true },
+  { id:'n3', dayOffset:1, hour:1, minute:0, time:'01:00 WIB', cur:'USD', impact:'HIGH', event:'FOMC Rate Decision', prev:'4.75%', forecast:'4.50%', action:'BUY', actionPair:'EURUSD', pred:'BULLISH XAU / EUR', acc:88, pairs:'EURUSD, XAUUSD, US30', source:'Data Contoh (Lokal)', alert:true },
+  { id:'n4', dayOffset:1, hour:19, minute:15, time:'19:15 WIB', cur:'EUR', impact:'HIGH', event:'ECB Interest Rate', prev:'3.40%', forecast:'3.15%', action:'SELL', actionPair:'EURUSD', pred:'BEARISH EUR', acc:81, pairs:'EURUSD, EURJPY, EURGBP', source:'Data Contoh (Lokal)', alert:false },
+  { id:'n5', dayOffset:1, hour:14, minute:0, time:'14:00 WIB', cur:'GBP', impact:'MED', event:'UK GDP (MoM)', prev:'0.2%', forecast:'0.3%', action:'BUY', actionPair:'GBPUSD', pred:'BULLISH GBP', acc:79, pairs:'GBPUSD, GBPJPY', source:'Data Contoh (Lokal)', alert:false },
+  { id:'n6', dayOffset:2, hour:10, minute:0, time:'10:00 WIB', cur:'JPY', impact:'HIGH', event:'BOJ Policy Statement', prev:'0.25%', forecast:'0.25%', action:'WAIT', actionPair:'USDJPY', pred:'VOLATILE JPY', acc:77, pairs:'USDJPY, GBPJPY, EURJPY', source:'Data Contoh (Lokal)', alert:true },
+  { id:'n7', dayOffset:2, hour:7, minute:30, time:'07:30 WIB', cur:'AUD', impact:'MED', event:'Australia Employment Change', prev:'32.0K', forecast:'25.0K', action:'SELL', actionPair:'AUDUSD', pred:'NEUTRAL / BEARISH AUD', acc:75, pairs:'AUDUSD, AUDJPY', source:'Data Contoh (Lokal)', alert:false },
+  { id:'n8', dayOffset:2, hour:19, minute:30, time:'19:30 WIB', cur:'CAD', impact:'MED', event:'Canada Retail Sales', prev:'0.4%', forecast:'0.5%', action:'SELL', actionPair:'USDCAD', pred:'BULLISH CAD', acc:76, pairs:'USDCAD, CADJPY', source:'Data Contoh (Lokal)', alert:false },
+  { id:'n9', dayOffset:3, hour:14, minute:30, time:'14:30 WIB', cur:'CHF', impact:'LOW', event:'Swiss CPI (MoM)', prev:'0.1%', forecast:'0.1%', action:'WAIT', actionPair:'USDCHF', pred:'NEUTRAL CHF', acc:73, pairs:'USDCHF, EURCHF', source:'Data Contoh (Lokal)', alert:false },
+  { id:'n10', dayOffset:3, hour:8, minute:0, time:'08:00 WIB', cur:'NZD', impact:'LOW', event:'RBNZ Business Outlook', prev:'41.2', forecast:'43.0', action:'BUY', actionPair:'NZDUSD', pred:'SLIGHT BULLISH NZD', acc:74, pairs:'NZDUSD, AUDNZD', source:'Data Contoh (Lokal)', alert:false }
 ];
 
 window.DEFAULT_HISTORY = [
