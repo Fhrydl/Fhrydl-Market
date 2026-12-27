@@ -1,12 +1,13 @@
 // js/live-feed.js
-// Berlangganan update real-time dari Supabase (mt5_accounts & market_quotes).
+// Mengambil harga pasar live dari /api/live-quotes (Twelve Data via Vercel)
+// dan tetap mendukung update real-time akun MT5 dari Supabase.
 (function () {
-  const cfg = window.FHRYDL_CONFIG;
-  if (!cfg || !cfg.SUPABASE_URL || !cfg.SUPABASE_ANON_KEY || !window.supabase) return;
-
-  const sb = (window.FHRYDL_AUTH && window.FHRYDL_AUTH.sb)
-    ? window.FHRYDL_AUTH.sb
-    : window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
+  function fmtMoney(v) {
+    return '$' + Number(v || 0).toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    });
+  }
 
   function esc(val) {
     return String(val ?? '')
@@ -16,19 +17,42 @@
       .replace(/"/g, '&quot;');
   }
 
-  function fmtMoney(v) {
-    return '$' + Number(v || 0).toLocaleString('en-US', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2
-    });
-  }
-
   function setFeedBadge(isLive) {
     document.querySelectorAll('.pill.demo, .pill.live').forEach(el => {
       el.classList.toggle('demo', !isLive);
       el.classList.toggle('live', isLive);
       el.innerHTML = `<span class="dot"></span>${isLive ? 'LIVE FEED' : 'DEMO FEED'}`;
     });
+  }
+
+  function renderQuote(q) {
+    if (!q || !q.symbol || q.bid == null) return;
+    setFeedBadge(true);
+
+    const priceText = Number(q.bid).toFixed(q.digits ?? 5);
+    document.querySelectorAll(`[data-live-symbol="${q.symbol}"]`).forEach(el => {
+      el.textContent = priceText;
+    });
+
+    window.dispatchEvent(new CustomEvent('fhrydl:quote-update', { detail: q }));
+  }
+
+  async function loadLiveQuotes() {
+    try {
+      const res = await fetch('/api/live-quotes');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data || !Array.isArray(data.quotes) || !data.quotes.length) return;
+
+      data.quotes.forEach(renderQuote);
+
+      const updatedEl = document.getElementById('mt5-updated');
+      if (updatedEl && data.updated_at) {
+        updatedEl.textContent = new Date(data.updated_at).toLocaleTimeString('id-ID');
+      }
+    } catch (err) {
+      console.warn('Gagal memuat live quotes:', err);
+    }
   }
 
   function renderAccount(acc) {
@@ -67,18 +91,14 @@
     window.dispatchEvent(new CustomEvent('fhrydl:mt5-update', { detail: acc }));
   }
 
-  function renderQuote(q) {
-    if (!q || !q.symbol) return;
-    setFeedBadge(true);
+  async function initSupabaseRealtime() {
+    const cfg = window.FHRYDL_CONFIG;
+    if (!cfg || !cfg.SUPABASE_URL || !cfg.SUPABASE_ANON_KEY || !window.supabase) return;
 
-    const el = document.querySelector(`[data-live-symbol="${q.symbol}"]`);
-    if (el) {
-      el.textContent = Number(q.bid).toFixed(q.digits ?? 5);
-    }
-    window.dispatchEvent(new CustomEvent('fhrydl:quote-update', { detail: q }));
-  }
+    const sb = (window.FHRYDL_AUTH && window.FHRYDL_AUTH.sb)
+      ? window.FHRYDL_AUTH.sb
+      : window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
 
-  async function initLiveFeed() {
     const { data: { session } } = await sb.auth.getSession();
     if (!session) return;
 
@@ -90,18 +110,16 @@
 
     if (accounts && accounts[0]) renderAccount(accounts[0]);
 
-    const { data: quotes } = await sb.from('market_quotes').select('*');
-    if (quotes && quotes.length) quotes.forEach(renderQuote);
-
     sb.channel('fhrydl-live-channel')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'mt5_accounts' }, payload => {
         if (payload.new) renderAccount(payload.new);
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'market_quotes' }, payload => {
-        if (payload.new) renderQuote(payload.new);
-      })
       .subscribe();
   }
 
-  document.addEventListener('DOMContentLoaded', initLiveFeed);
+  document.addEventListener('DOMContentLoaded', () => {
+    loadLiveQuotes();
+    setInterval(loadLiveQuotes, 60000);
+    initSupabaseRealtime();
+  });
 })();
