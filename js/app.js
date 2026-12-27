@@ -258,6 +258,35 @@
     el.innerHTML = html + html;
   }
 
+    function getMarketStatus(cat, now = new Date()) {
+    const c = String(cat || '').toLowerCase();
+    if (c === 'crypto') {
+      return { open: true, label: 'BUKA 24/7', note: 'Aktif nonstop' };
+    }
+
+    const day = now.getUTCDay(); // 0=Min, 1=Sen, ..., 5=Jum, 6=Sab
+    const mins = now.getUTCHours() * 60 + now.getUTCMinutes();
+
+    if (c === 'stocks') {
+      const isWeekday = day >= 1 && day <= 5;
+      const isOpen = isWeekday && mins >= (14 * 60 + 30) && mins < (21 * 60);
+      return isOpen
+        ? { open: true, label: 'BUKA', note: 'Sesi reguler AS aktif' }
+        : { open: false, label: 'TUTUP', note: 'Di luar jam bursa saham AS (Sen–Jum)' };
+    }
+
+    const closedWeekend =
+      (day === 5 && mins >= 22 * 60) ||
+      day === 6 ||
+      (day === 0 && mins < 22 * 60);
+
+    if (closedWeekend) {
+      return { open: false, label: 'TUTUP', note: 'Libur akhir pekan (buka Senin pagi WIB)' };
+    }
+
+    return { open: true, label: 'BUKA', note: 'Pasar aktif' };
+  }
+
   function updateClock() {
     const pill = document.getElementById('clockPill');
     const now = new Date();
@@ -266,13 +295,14 @@
     if (pill) pill.textContent = `${String(h).padStart(2,'0')}:${String(wib.getMinutes()).padStart(2,'0')} WIB`;
     const sg = document.getElementById('sessionGrid');
     if (sg) {
+      const fxOpen = getMarketStatus('Major', now).open;
       const sessions = [
-        { name:'Sydney', range:'04:00-13:00', open:h>=4&&h<13 },
-        { name:'Tokyo', range:'06:00-15:00', open:h>=6&&h<15 },
-        { name:'London', range:'14:00-23:00', open:h>=14&&h<23 },
-        { name:'New York', range:'19:00-04:00', open:h>=19||h<4 }
+        { name:'Sydney', range:'04:00-13:00', open: fxOpen && h>=4 && h<13 },
+        { name:'Tokyo', range:'06:00-15:00', open: fxOpen && h>=6 && h<15 },
+        { name:'London', range:'14:00-23:00', open: fxOpen && h>=14 && h<23 },
+        { name:'New York', range:'19:00-04:00', open: fxOpen && (h>=19 || h<4) }
       ];
-      sg.innerHTML = sessions.map(s => `<div class="session-box ${s.open?'open':''}"><div style="display:flex;justify-content:space-between;align-items:center"><strong>${s.name}</strong><span class="badge ${s.open?'buy':'wait'}">${s.open?'OPEN':'TUTUP'}</span></div><div class="muted" style="margin-top:4px;font-size:0.65rem">${s.range} WIB</div></div>`).join('');
+      sg.innerHTML = sessions.map(s => `<div class="session-box ${s.open?'open':''}"><div style="display:flex;justify-content:space-between;align-items:center"><strong>${s.name}</strong><span class="badge ${s.open?'buy':'wait'}">${s.open?'OPEN':'TUTUP'}</span></div><div class="muted" style="margin-top:4px;font-size:0.65rem">${s.range} WIB${fxOpen?'':' · Akhir pekan'}</div></div>`).join('');
     }
   }
 
