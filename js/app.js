@@ -474,8 +474,10 @@
         else if (sort==='change') list.sort((a,b)=>Math.abs(b.change)-Math.abs(a.change));
         else list.sort((a,b)=>a.symbol.localeCompare(b.symbol));
         document.getElementById('symFilteredCount').textContent = list.length;
-        document.getElementById('symbolsBody').innerHTML = list.map(s=>`<tr><td><strong>${s.symbol}</strong></td><td><span class="badge cat">${s.cat}</span></td><td class="num">${fmtPrice(s.price,s.digits)} / ${fmtPrice(s.price+s.spread*s.pip,s.digits)}</td><td class="num">${s.spread.toFixed(1)}</td><td class="num ${s.change>=0?'text-good':'text-bad'}">${s.change>=0?'+':''}${s.change.toFixed(2)}%</td><td class="num">${s.rsi}</td><td>${s.emaTrend}</td><td><span class="badge ${s.signal==='BUY'?'buy':s.signal==='SELL'?'sell':'wait'}">${s.signal}</span></td><td class="num"><strong>${s.conf}%</strong></td><td><a class="btn sm" href="indicators.html?sym=${s.symbol}">Chart</a></td></tr>`).join('');
-      };
+                document.getElementById('symbolsBody').innerHTML = list.map(s => {
+          const mkt = getMarketStatus(s.cat);
+          return `<tr><td><strong>${s.symbol}</strong></td><td><span class="badge cat">${s.cat}</span></td><td><span class="badge ${mkt.open?'buy':'sell'}">${mkt.label}</span></td><td class="num">${fmtPrice(s.price,s.digits)} / ${fmtPrice(s.price+s.spread*s.pip,s.digits)}</td><td class="num">${s.spread.toFixed(1)}</td><td class="num ${s.change>=0?'text-good':'text-bad'}">${s.change>=0?'+':''}${s.change.toFixed(2)}%</td><td class="num">${s.rsi}</td><td>${s.emaTrend}</td><td><span class="badge ${s.signal==='BUY'?'buy':s.signal==='SELL'?'sell':'wait'}">${s.signal}</span></td><td class="num"><strong>${s.conf}%</strong></td><td><a class="btn sm" href="indicators.html?sym=${s.symbol}">Chart</a></td></tr>`;
+        }).join('');
       renderSymTabs(); renderSymbols();
     }
     if (PAGE === 'news') {
