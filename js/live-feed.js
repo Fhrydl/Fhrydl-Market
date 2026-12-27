@@ -4,7 +4,17 @@
   const cfg = window.FHRYDL_CONFIG;
   if (!cfg || !cfg.SUPABASE_URL || !cfg.SUPABASE_ANON_KEY || !window.supabase) return;
 
-  const sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
+  const sb = (window.FHRYDL_AUTH && window.FHRYDL_AUTH.sb)
+    ? window.FHRYDL_AUTH.sb
+    : window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
+
+  function esc(val) {
+    return String(val ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
 
   function fmtMoney(v) {
     return '$' + Number(v || 0).toLocaleString('en-US', {
@@ -14,8 +24,7 @@
   }
 
   function setFeedBadge(isLive) {
-    const pills = document.querySelectorAll('.pill.demo, .pill.live');
-    pills.forEach(el => {
+    document.querySelectorAll('.pill.demo, .pill.live').forEach(el => {
       el.classList.toggle('demo', !isLive);
       el.classList.toggle('live', isLive);
       el.innerHTML = `<span class="dot"></span>${isLive ? 'LIVE FEED' : 'DEMO FEED'}`;
@@ -27,10 +36,10 @@
     setFeedBadge(true);
 
     const map = {
-      'mt5-balance': fmtMoney(acc.balance),
-      'mt5-equity': fmtMoney(acc.equity),
-      'mt5-margin': fmtMoney(acc.margin),
-      'mt5-free-margin': fmtMoney(acc.free_margin),
+      mt5Bal: fmtMoney(acc.balance),
+      mt5Eq: fmtMoney(acc.equity),
+      mt5Margin: fmtMoney(acc.margin),
+      mt5Free: fmtMoney(acc.free_margin),
       'mt5-updated': acc.updated_at ? new Date(acc.updated_at).toLocaleTimeString('id-ID') : '-'
     };
 
@@ -44,12 +53,12 @@
       posEl.innerHTML = acc.positions.length
         ? acc.positions.map(p => `
             <tr>
-              <td>${p.ticket ?? '-'}</td>
-              <td>${p.symbol ?? '-'}</td>
-              <td>${p.type ?? '-'}</td>
-              <td>${p.volume ?? 0}</td>
-              <td>${p.open_price ?? '-'}</td>
-              <td>${p.current_price ?? '-'}</td>
+              <td>${esc(p.ticket ?? '-')}</td>
+              <td>${esc(p.symbol ?? '-')}</td>
+              <td>${esc(p.type ?? '-')}</td>
+              <td>${esc(p.volume ?? 0)}</td>
+              <td>${esc(p.open_price ?? '-')}</td>
+              <td>${esc(p.current_price ?? '-')}</td>
               <td style="color:${Number(p.profit) >= 0 ? '#16a34a' : '#dc2626'}">${fmtMoney(p.profit)}</td>
             </tr>`).join('')
         : '<tr><td colspan="7">Tidak ada posisi terbuka.</td></tr>';
@@ -64,7 +73,7 @@
 
     const el = document.querySelector(`[data-live-symbol="${q.symbol}"]`);
     if (el) {
-      el.textContent = Number(q.bid).toFixed(q.digits || 5);
+      el.textContent = Number(q.bid).toFixed(q.digits ?? 5);
     }
     window.dispatchEvent(new CustomEvent('fhrydl:quote-update', { detail: q }));
   }
@@ -73,7 +82,6 @@
     const { data: { session } } = await sb.auth.getSession();
     if (!session) return;
 
-    // Ambil snapshot awal akun MT5 terbaru
     const { data: accounts } = await sb
       .from('mt5_accounts')
       .select('*')
@@ -82,11 +90,9 @@
 
     if (accounts && accounts[0]) renderAccount(accounts[0]);
 
-    // Ambil snapshot awal harga pasar
     const { data: quotes } = await sb.from('market_quotes').select('*');
     if (quotes && quotes.length) quotes.forEach(renderQuote);
 
-    // Dengarkan perubahan real-time dari Supabase
     sb.channel('fhrydl-live-channel')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'mt5_accounts' }, payload => {
         if (payload.new) renderAccount(payload.new);
