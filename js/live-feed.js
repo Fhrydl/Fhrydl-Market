@@ -148,7 +148,7 @@
     } catch (e) {}
   }
 
-  function renderSavedAccounts() {
+    function renderSavedAccounts() {
     const countEl = document.getElementById('mt5SavedCount');
     const listEl = document.getElementById('mt5SavedList');
     if (countEl) countEl.textContent = String(state.accounts.length);
@@ -159,16 +159,20 @@
       return;
     }
 
-    listEl.innerHTML = state.accounts.map(a => {
-      const active = state.account && String(state.account.login) === String(a.login);
+    const activeLogin = (state.account && String(state.account.login)) || state.activeLogin || String(state.accounts[0].login);
+    const options = state.accounts.map((a, idx) => {
+      const login = String(a.login);
       const cur = a.currency || 'USD';
-      return `<div style="display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border:1.5px solid var(--border);border-radius:8px;background:${active ? 'var(--accent-soft)' : 'var(--surface)'}">
-        <button type="button" class="sm ${active ? '' : 'secondary'}" onclick="window.FHRYDL_LIVE.selectAccount('${esc(a.login)}')" style="padding:3px 8px">
-          ${esc(a.login)} (${fmtMoney(a.balance, cur)})
-        </button>
-        <button type="button" class="sm danger" onclick="window.FHRYDL_LIVE.removeSavedAccount('${esc(a.login)}')" title="Putuskan akun" style="padding:3px 7px">&times;</button>
-      </div>`;
+      const selected = login === activeLogin ? 'selected' : '';
+      return `<option value="${esc(login)}" ${selected}>Akun ${idx + 1}: ${esc(login)} (${fmtMoney(a.balance, cur)})</option>`;
     }).join('');
+
+    listEl.innerHTML = `
+      <select id="mt5AccountSelect" onchange="window.FHRYDL_LIVE.selectAccount(this.value)" style="flex:1;min-width:200px">
+        ${options}
+      </select>
+      <button type="button" class="sm danger" onclick="window.FHRYDL_LIVE.removeSavedAccount('${esc(activeLogin)}')" title="Putuskan akun aktif">Putuskan</button>
+    `;
   }
 
   function renderAccount(acc, accountsList = null) {
