@@ -49,8 +49,60 @@
     symCat: 'ALL',
     liveTick: true,
     masterNewsAlert: true,
-    mt5: lsGet('fhrydl_mt5_demo', null)
+    mt5: null,
+    liveCandles: []
   };
+
+  function applyLiveQuote(q) {
+    if (!q || !q.symbol || q.bid == null) return;
+    const symName = String(q.symbol).toUpperCase();
+    const s = state.symbols.find(x => x.symbol === symName);
+    if (!s) return;
+
+    const price = Number(q.bid);
+    if (!Number.isFinite(price) || price <= 0) return;
+
+    s.price = price;
+    s.bid = price;
+    s.ask = q.ask != null && Number(q.ask) > 0 ? Number(q.ask) : price;
+    if (q.spread != null && Number.isFinite(Number(q.spread))) {
+      s.spread = Number(q.spread);
+    } else if (s.ask > s.bid && s.pip > 0) {
+      s.spread = Number(((s.ask - s.bid) / s.pip).toFixed(1));
+    }
+    if (q.change != null && Number.isFinite(Number(q.change))) {
+      s.change = Number(q.change);
+    }
+    s.isLive = true;
+    s.source = q.source || 'live';
+
+    const dir = s.signal === 'SELL' ? -1 : 1;
+    s.entry = price;
+    s.sl = price - dir * s.slPips * s.pip;
+    s.tp1 = price + dir * s.slPips * 1.2 * s.pip;
+    s.tp2 = price + dir * s.slPips * 2.0 * s.pip;
+    s.tp3 = price + dir * s.slPips * 3.0 * s.pip;
+  }
+
+  let uiRefreshTimer = null;
+  function scheduleLiveUiRefresh() {
+    if (uiRefreshTimer) return;
+    uiRefreshTimer = setTimeout(() => {
+      uiRefreshTimer = null;
+      renderTicker();
+      if (PAGE === 'dashboard') {
+        const active = state.symbols.filter(s => s.signal !== 'WAIT');
+        const grid = document.getElementById('dashTopSignals');
+        if (grid) grid.innerHTML = [...active].sort((a, b) => b.conf - a.conf).slice(0, 6).map(signalCardHtml).join('');
+      } else if (PAGE === 'signals' && window.renderSignals) {
+        window.renderSignals();
+      } else if (PAGE === 'symbols' && window.renderSymbols) {
+        window.renderSymbols();
+      } else if (PAGE === 'indicators' && window.renderIndicatorsLiveTick) {
+        window.renderIndicatorsLiveTick();
+      }
+    }, 350);
+  }
 
   window.refreshIcons = function () {
     if (window.lucide && typeof window.lucide.createIcons === 'function') window.lucide.createIcons();
@@ -323,7 +375,18 @@
       document.getElementById('kpiBuySellSub').textContent = `${active.filter(s=>s.signal==='BUY').length} BUY · ${active.filter(s=>s.signal==='SELL').length} SELL`;
       document.getElementById('kpiHighImpact').textContent = `${state.news.filter(n=>n.impact==='HIGH').length} High Impact`;
       document.getElementById('kpiSymbols').textContent = state.symbols.length;
-      document.getElementById('kpiMt5Status').textContent = state.mt5 ? `Tertaut: ${state.mt5.login}` : 'MT5 Belum Tertaut';
+      const updateDashMt5 = (acc) => {
+        const el = document.getElementById('kpiMt5Status');
+        if (!el) return;
+        if (acc && acc.connected !== false) {
+          const bal = Number(acc.balance || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+          el.textContent = `${acc.account_type || 'REAL'} ${acc.login} · $${bal}`;
+        } else {
+          el.textContent = 'MT5 Belum Tertaut';
+        }
+      };
+      updateDashMt5(state.mt5);
+      window.addEventListener('fhrydl:mt5-update', e => updateDashMt5(e.detail));
       const n0 = state.news[0];
       document.getElementById('dashNextNews').textContent = `${n0.time} · ${n0.cur} ${n0.event} (${n0.pred})`;
       document.getElementById('dashTopSignals').innerHTML = [...active].sort((a,b)=>b.conf-a.conf).slice(0,6).map(signalCardHtml).join('');
@@ -372,9 +435,68 @@
       sel.innerHTML = state.symbols.map(s=>`<option value="${s.symbol}">${s.symbol} (${s.cat})</option>`).join('');
       const qSym = new URLSearchParams(window.location.search).get('sym');
       sel.value = (qSym && state.symbols.some(s=>s.symbol===qSym)) ? qSym : 'XAUUSD';
-      window.renderIndicators = function () {
+
+      function drawRealCandles(s, candles) {
+        const canvas = document.getElementById('indCandleCanvas');
+        if (!canvas || !s || !candles || !candles.length) return;
+        const rect = canvas.parentElement.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        const w = Math.max(280, rect.width), h = Math.max(220, rect.height);
+        canvas.width = w*dpr; canvas.height = h*dpr;
+        const ctx = canvas.getContext('2d'); ctx.scale(dpr, dpr);
+        const bars = candles.slice(-40);
+        let minP = Math.min(...bars.map(b=>b.low), s.sl, s.tp1);
+        let maxP = Math.max(...bars.map(b=>b.high), s.sl, s.tp1);
+        const padP = (maxP-minP)*0.08 || s.pip*5; minP -= padP; maxP += padP;
+        const pad = { l:12, r:64, t:16, b:18 }, pw = w-pad.l-pad.r, ph = h-pad.t-pad.b;
+        const yOf = p => pad.t + ph*(1-(p-minP)/(maxP-minP));
+        const step = pw/bars.length, cw = Math.max(4, step*0.58);
+        bars.forEach((b,i)=>{
+          const x = pad.l+i*step+step/2, up = b.close>=b.open;
+          ctx.strokeStyle = ctx.fillStyle = up ? '#1b873f' : '#e53935'; ctx.lineWidth = 1.4;
+          ctx.beginPath(); ctx.moveTo(x, yOf(b.high)); ctx.lineTo(x, yOf(b.low)); ctx.stroke();
+          const yt = yOf(Math.max(b.open,b.close)), yb = yOf(Math.min(b.open,b.close));
+          ctx.fillRect(x-cw/2, yt, cw, Math.max(2, yb-yt));
+        });
+        const hline = (p, c, lbl) => {
+          const y = yOf(p); ctx.save(); ctx.setLineDash([4,4]); ctx.strokeStyle=c; ctx.lineWidth=1.4;
+          ctx.beginPath(); ctx.moveTo(pad.l,y); ctx.lineTo(w-pad.r,y); ctx.stroke(); ctx.restore();
+          ctx.fillStyle=c; ctx.font='700 9px "IBM Plex Mono",monospace'; ctx.fillText(lbl, pad.l+4, y-4);
+        };
+        hline(s.tp1,'#1b873f','TP1'); hline(s.sl,'#e53935','SL');
+      }
+
+      async function loadCandlesForSymbol(sym) {
+        try {
+          const r = await fetch(`/api/live-candles?symbol=${encodeURIComponent(sym)}&tf=H1`, { cache: 'no-store' });
+          const data = await r.json();
+          if (data && data.ok && Array.isArray(data.candles) && data.candles.length) {
+            state.liveCandles = data.candles;
+            return;
+          }
+        } catch (e) {}
+        state.liveCandles = [];
+      }
+
+      window.renderIndicatorsLiveTick = function () {
         const s = state.symbols.find(x=>x.symbol===sel.value) || state.symbols[0];
-        drawCandles(s);
+        if (state.liveCandles.length) {
+          const last = state.liveCandles[state.liveCandles.length - 1];
+          last.close = s.price;
+          if (s.price > last.high) last.high = s.price;
+          if (s.price < last.low) last.low = s.price;
+          drawRealCandles(s, state.liveCandles);
+        } else {
+          drawCandles(s);
+        }
+        document.getElementById('indPivotBox').innerHTML = `<div><span>ENTRY</span><strong>${fmtPrice(s.entry,s.digits)}</strong></div><div><span>SL</span><strong class="text-bad">${fmtPrice(s.sl,s.digits)}</strong></div><div><span>TP1</span><strong class="text-good">${fmtPrice(s.tp1,s.digits)}</strong></div><div><span>ATR</span><strong>${fmtPrice(s.atr,s.digits)}</strong></div>`;
+      };
+
+      window.renderIndicators = async function () {
+        const s = state.symbols.find(x=>x.symbol===sel.value) || state.symbols[0];
+        await loadCandlesForSymbol(s.symbol);
+        if (state.liveCandles.length) drawRealCandles(s, state.liveCandles);
+        else drawCandles(s);
         const vb = document.getElementById('indVerdictBadge');
         vb.className = 'badge '+(s.signal==='BUY'?'buy':s.signal==='SELL'?'sell':'wait');
         vb.textContent = `${s.signal} (${s.conf}%)`;
@@ -385,27 +507,30 @@
       renderIndicators();
     }
     if (PAGE === 'mt5') {
-      function renderMt5() {
-        const pill = document.getElementById('mt5ConnPill'), disc = document.getElementById('mt5DisconnectBtn'), msg = document.getElementById('mt5StatusMsg');
-        if (state.mt5) {
-          pill.className='pill live'; pill.textContent='TERTAUT'; disc.classList.remove('hidden');
-          msg.className='status ok'; msg.textContent=`Tertaut ke ${state.mt5.login} @ ${state.mt5.server}`;
-          document.getElementById('mt5Bal').textContent='$2,540.00'; document.getElementById('mt5Eq').textContent='$2,612.45';
-          document.getElementById('mt5Margin').textContent='$184.20'; document.getElementById('mt5Free').textContent='$2,428.25';
-        } else {
-          pill.className='pill err'; pill.textContent='TERPUTUS'; disc.classList.add('hidden');
-          msg.className='status hidden'; msg.textContent='';
-          document.getElementById('mt5Bal').textContent='$0.00'; document.getElementById('mt5Eq').textContent='$0.00';
-          document.getElementById('mt5Margin').textContent='$0.00'; document.getElementById('mt5Free').textContent='$0.00';
-        }
-      }
-      window.connectMt5 = function (e) {
+      window.connectMt5 = async function (e) {
         e.preventDefault();
-        state.mt5 = { login: document.getElementById('mt5Login').value.trim(), server: document.getElementById('mt5Server').value.trim() };
-        lsSet('fhrydl_mt5_demo', state.mt5); renderMt5(); showToast('Akun MT5 tertaut','ok');
+        const login = document.getElementById('mt5Login').value.trim();
+        const server = document.getElementById('mt5Server').value.trim();
+        if (!window.FHRYDL_LIVE) return;
+        try {
+          const res = await window.FHRYDL_LIVE.connectMt5(login, server);
+          showToast(res.has_live_ea_data ? 'Akun MT5 asli terhubung real-time!' : 'Akun MT5 tertaut. Menunggu data EA Bridge.', 'ok');
+        } catch (err) {
+          showToast(err.message || 'Gagal menautkan akun MT5', 'err');
+        }
       };
-      window.disconnectMt5 = function () { state.mt5=null; lsDel('fhrydl_mt5_demo'); renderMt5(); showToast('Akun MT5 diputuskan','ok'); };
-      renderMt5();
+      window.disconnectMt5 = async function () {
+        if (!window.FHRYDL_LIVE) return;
+        try {
+          await window.FHRYDL_LIVE.disconnectMt5();
+          showToast('Akun MT5 diputuskan', 'ok');
+        } catch (err) {
+          showToast(err.message || 'Gagal memutuskan akun MT5', 'err');
+        }
+      };
+      const whEl = document.getElementById('mt5WebhookUrl');
+      if (whEl) whEl.value = `${window.location.origin}/api/mt5-webhook`;
+      if (window.FHRYDL_LIVE) window.FHRYDL_LIVE.refreshAccount();
     }
     if (PAGE === 'history') {
       window.renderHistory = function () {
@@ -440,6 +565,16 @@
         document.getElementById('resPipVal').textContent = '$'+pipVal.toFixed(2);
       };
       runLotCalc();
+      window.addEventListener('fhrydl:mt5-update', e => {
+        const acc = e.detail;
+        if (acc && Number(acc.balance) > 0) {
+          const balInput = document.getElementById('calcBalance');
+          if (balInput) {
+            balInput.value = Number(acc.balance).toFixed(2);
+            runLotCalc();
+          }
+        }
+      });
     }
     if (PAGE === 'settings') {
       window.savePrefs = function () {
@@ -462,7 +597,27 @@
     }
   }
 
+  window.addEventListener('fhrydl:quote-update', e => {
+    applyLiveQuote(e.detail);
+    scheduleLiveUiRefresh();
+  });
+
+  window.addEventListener('fhrydl:quotes-batch', e => {
+    if (Array.isArray(e.detail)) {
+      e.detail.forEach(applyLiveQuote);
+      scheduleLiveUiRefresh();
+    }
+  });
+
+  window.addEventListener('fhrydl:mt5-update', e => {
+    state.mt5 = e.detail || null;
+  });
+
   document.addEventListener('DOMContentLoaded', () => {
+    if (window.FHRYDL_LIVE && window.FHRYDL_LIVE.state) {
+      window.FHRYDL_LIVE.state.quotes.forEach(applyLiveQuote);
+      if (window.FHRYDL_LIVE.state.account) state.mt5 = window.FHRYDL_LIVE.state.account;
+    }
     injectFooter();
     injectShell();
     renderTicker();
@@ -472,7 +627,7 @@
     refreshIcons();
     window.addEventListener('resize', () => {
       if (PAGE === 'dashboard') drawEquity();
-      if (PAGE === 'indicators' && window.renderIndicators) window.renderIndicators();
+      if (PAGE === 'indicators' && window.renderIndicatorsLiveTick) window.renderIndicatorsLiveTick();
     });
   });
 })();

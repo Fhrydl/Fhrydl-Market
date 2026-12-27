@@ -1,9 +1,34 @@
 // js/live-feed.js
-// Mengambil harga pasar live dari /api/live-quotes (Twelve Data via Vercel)
-// dan tetap mendukung update real-time akun MT5 dari Supabase.
+// Mesin Real-Time FHRYDL MARKET:
+// 1. Supabase Realtime (mt5_accounts + market_quotes langsung dari terminal MT5)
+// 2. Binance Public WebSocket (Crypto tick real-time sub-detik)
+// 3. Polling cepat /api/live-quotes setiap 5 detik (Forex, Metals, Indices, Stocks)
 (function () {
-  function fmtMoney(v) {
-    return '$' + Number(v || 0).toLocaleString('en-US', {
+  const BINANCE_STREAMS = {
+    BTCUSDT: { symbol: 'BTCUSD', digits: 2 },
+    ETHUSDT: { symbol: 'ETHUSD', digits: 2 },
+    SOLUSDT: { symbol: 'SOLUSD', digits: 2 },
+    XRPUSDT: { symbol: 'XRPUSD', digits: 4 },
+    BNBUSDT: { symbol: 'BNBUSD', digits: 2 },
+    LTCUSDT: { symbol: 'LTCUSD', digits: 2 },
+    DOGEUSDT: { symbol: 'DOGEUSD', digits: 4 },
+    ADAUSDT: { symbol: 'ADAUSD', digits: 4 },
+    DOTUSDT: { symbol: 'DOTUSD', digits: 3 },
+    AVAXUSDT: { symbol: 'AVAXUSD', digits: 2 }
+  };
+
+  const state = {
+    quotes: new Map(),
+    account: null,
+    isLive: false,
+    sources: new Set(),
+    ws: null
+  };
+
+  function fmtMoney(v, currency = 'USD') {
+    const num = Number(v || 0);
+    const prefix = currency === 'USD' ? '$' : `${currency} `;
+    return prefix + num.toLocaleString('en-US', {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2
     });
@@ -17,53 +42,166 @@
       .replace(/"/g, '&quot;');
   }
 
-  function setFeedBadge(isLive) {
-    document.querySelectorAll('.pill.demo, .pill.live').forEach(el => {
-      el.classList.toggle('demo', !isLive);
-      el.classList.toggle('live', isLive);
-      el.innerHTML = `<span class="dot"></span>${isLive ? 'LIVE FEED' : 'DEMO FEED'}`;
+  function setFeedBadge(mode) {
+    // mode: 'live' | 'connecting' | 'offline'
+    state.isLive = mode === 'live';
+    document.querySelectorAll('.pill.demo, .pill.live, .pill.err, #feedStatusPill').forEach(el => {
+      if (el.id === 'mt5ConnPill') return; // jangan timpa pill status koneksi MT5
+      el.classList.remove('demo', 'live', 'err');
+      if (mode === 'live') {
+        el.classList.add('live');
+        el.innerHTML = '<span class="dot"></span>LIVE FEED';
+      } else if (mode === 'offline') {
+        el.classList.add('err');
+        el.innerHTML = '<span class="dot"></span>FEED OFFLINE';
+      } else {
+        el.classList.add('demo');
+        el.innerHTML = '<span class="dot"></span>CONNECTING...';
+      }
     });
   }
 
-  function renderQuote(q) {
+  function handleQuote(q, emitSingle = true) {
     if (!q || !q.symbol || q.bid == null) return;
-    setFeedBadge(true);
+    const bid = Number(q.bid);
+    if (!Number.isFinite(bid) || bid <= 0) return;
 
-    const priceText = Number(q.bid).toFixed(q.digits ?? 5);
-    document.querySelectorAll(`[data-live-symbol="${q.symbol}"]`).forEach(el => {
+    const normalized = {
+      symbol: String(q.symbol).toUpperCase(),
+      bid,
+      ask: q.ask != null && Number(q.ask) > 0 ? Number(q.ask) : bid,
+      spread: q.spread != null ? Number(q.spread) : undefined,
+      change: q.change != null ? Number(q.change) : undefined,
+      digits: q.digits != null ? Number(q.digits) : 5,
+      source: q.source || 'live',
+      updated_at: q.updated_at || new Date().toISOString()
+    };
+
+    state.quotes.set(normalized.symbol, normalized);
+    state.sources.add(normalized.source);
+    setFeedBadge('live');
+
+    const priceText = normalized.bid.toFixed(normalized.digits);
+    document.querySelectorAll(`[data-live-symbol="${normalized.symbol}"]`).forEach(el => {
       el.textContent = priceText;
     });
 
-    window.dispatchEvent(new CustomEvent('fhrydl:quote-update', { detail: q }));
+    if (emitSingle) {
+      window.dispatchEvent(new CustomEvent('fhrydl:quote-update', { detail: normalized }));
+    }
   }
 
   async function loadLiveQuotes() {
     try {
-      const res = await fetch('/api/live-quotes');
+      const res = await fetch('/api/live-quotes', { cache: 'no-store' });
       if (!res.ok) return;
       const data = await res.json();
       if (!data || !Array.isArray(data.quotes) || !data.quotes.length) return;
 
-      data.quotes.forEach(renderQuote);
-
-      const updatedEl = document.getElementById('mt5-updated');
-      if (updatedEl && data.updated_at) {
-        updatedEl.textContent = new Date(data.updated_at).toLocaleTimeString('id-ID');
+      const batch = [];
+      for (const q of data.quotes) {
+        handleQuote(q, false);
+        batch.push(state.quotes.get(String(q.symbol).toUpperCase()));
       }
+
+      window.dispatchEvent(new CustomEvent('fhrydl:quotes-batch', { detail: batch.filter(Boolean) }));
     } catch (err) {
       console.warn('Gagal memuat live quotes:', err);
     }
   }
 
+  function startBinanceWS() {
+    const streams = Object.keys(BINANCE_STREAMS)
+      .map(s => `${s.toLowerCase()}@ticker`)
+      .join('/');
+    const url = `wss://stream.binance.com:9443/stream?streams=${streams}`;
+
+    try {
+      const ws = new WebSocket(url);
+      state.ws = ws;
+      ws.onmessage = evt => {
+        try {
+          const msg = JSON.parse(evt.data);
+          const d = msg && msg.data;
+          if (!d || !d.s) return;
+          const meta = BINANCE_STREAMS[d.s];
+          if (!meta) return;
+          handleQuote({
+            symbol: meta.symbol,
+            bid: Number(d.b || d.c),
+            ask: Number(d.a || d.c),
+            change: Number(d.P || 0),
+            digits: meta.digits,
+            source: 'binance-ws',
+            updated_at: new Date().toISOString()
+          });
+        } catch (e) {}
+      };
+      ws.onclose = () => {
+        setTimeout(startBinanceWS, 4000);
+      };
+      ws.onerror = () => {
+        try { ws.close(); } catch (e) {}
+      };
+    } catch (e) {}
+  }
+
   function renderAccount(acc) {
-    if (!acc) return;
-    setFeedBadge(true);
+    state.account = acc || null;
+
+    const pill = document.getElementById('mt5ConnPill');
+    const disc = document.getElementById('mt5DisconnectBtn');
+    const msg = document.getElementById('mt5StatusMsg');
+    const metaEl = document.getElementById('mt5AccountMeta');
+    const loginInput = document.getElementById('mt5Login');
+    const serverInput = document.getElementById('mt5Server');
+
+    if (!acc || acc.connected === false) {
+      if (pill) { pill.className = 'pill err'; pill.textContent = 'TERPUTUS'; }
+      if (disc) disc.classList.add('hidden');
+      if (msg) { msg.className = 'status hidden'; msg.textContent = ''; }
+      if (metaEl) metaEl.textContent = 'Belum ada akun MT5 tertaut';
+
+      ['mt5Bal', 'mt5Eq', 'mt5Margin', 'mt5Free', 'mt5Profit'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = '$0.00';
+      });
+      const updatedEl = document.getElementById('mt5-updated');
+      if (updatedEl) updatedEl.textContent = '-';
+      const posEl = document.getElementById('mt5-positions-body');
+      if (posEl) posEl.innerHTML = '<tr><td colspan="7" class="muted">Hubungkan akun MT5 dan jalankan EA Bridge untuk melihat posisi terbuka secara real-time.</td></tr>';
+
+      window.dispatchEvent(new CustomEvent('fhrydl:mt5-update', { detail: null }));
+      return;
+    }
+
+    const cur = acc.currency || 'USD';
+    const hasEaData = Number(acc.balance) > 0 || Number(acc.equity) > 0 || (Array.isArray(acc.positions) && acc.positions.length > 0) || Boolean(acc.name);
+
+    if (loginInput && !loginInput.value) loginInput.value = acc.login || '';
+    if (serverInput && !serverInput.value) serverInput.value = acc.server || '';
+
+    if (pill) {
+      pill.className = hasEaData ? 'pill live' : 'pill demo';
+      pill.textContent = hasEaData ? `TERHUBUNG (${acc.account_type || 'REAL'})` : 'MENUNGGU EA';
+    }
+    if (disc) disc.classList.remove('hidden');
+    if (msg) {
+      msg.className = hasEaData ? 'status ok' : 'status err';
+      msg.textContent = hasEaData
+        ? `Terhubung Real-Time: ${acc.login} @ ${acc.server}${acc.name ? ' (' + acc.name + ')' : ''}`
+        : `Akun ${acc.login} @ ${acc.server} tertaut. Jalankan FhrydlBridge.mq5 di MT5 Anda agar saldo & posisi asli masuk real-time.`;
+    }
+    if (metaEl) {
+      metaEl.textContent = `${acc.account_type || 'REAL'} · ${acc.login} @ ${acc.server}${acc.leverage ? ' · 1:' + acc.leverage : ''}`;
+    }
 
     const map = {
-      mt5Bal: fmtMoney(acc.balance),
-      mt5Eq: fmtMoney(acc.equity),
-      mt5Margin: fmtMoney(acc.margin),
-      mt5Free: fmtMoney(acc.free_margin),
+      mt5Bal: fmtMoney(acc.balance, cur),
+      mt5Eq: fmtMoney(acc.equity, cur),
+      mt5Margin: fmtMoney(acc.margin, cur),
+      mt5Free: fmtMoney(acc.free_margin, cur),
+      mt5Profit: fmtMoney(acc.profit ?? (Number(acc.equity || 0) - Number(acc.balance || 0)), cur),
       'mt5-updated': acc.updated_at ? new Date(acc.updated_at).toLocaleTimeString('id-ID') : '-'
     };
 
@@ -77,18 +215,62 @@
       posEl.innerHTML = acc.positions.length
         ? acc.positions.map(p => `
             <tr>
-              <td>${esc(p.ticket ?? '-')}</td>
-              <td>${esc(p.symbol ?? '-')}</td>
-              <td>${esc(p.type ?? '-')}</td>
-              <td>${esc(p.volume ?? 0)}</td>
-              <td>${esc(p.open_price ?? '-')}</td>
-              <td>${esc(p.current_price ?? '-')}</td>
-              <td style="color:${Number(p.profit) >= 0 ? '#16a34a' : '#dc2626'}">${fmtMoney(p.profit)}</td>
+              <td class="num">${esc(p.ticket ?? '-')}</td>
+              <td><strong>${esc(p.symbol ?? '-')}</strong></td>
+              <td><span class="badge ${String(p.type).toUpperCase() === 'BUY' ? 'buy' : 'sell'}">${esc(p.type ?? '-')}</span></td>
+              <td class="num">${esc(p.volume ?? 0)}</td>
+              <td class="num">${esc(p.open_price ?? '-')}</td>
+              <td class="num">${esc(p.current_price ?? '-')}</td>
+              <td class="num ${Number(p.profit) >= 0 ? 'text-good' : 'text-bad'}">${fmtMoney(p.profit, cur)}</td>
             </tr>`).join('')
-        : '<tr><td colspan="7">Tidak ada posisi terbuka.</td></tr>';
+        : '<tr><td colspan="7" class="muted">Tidak ada posisi terbuka saat ini.</td></tr>';
     }
 
     window.dispatchEvent(new CustomEvent('fhrydl:mt5-update', { detail: acc }));
+  }
+
+  async function refreshAccount() {
+    try {
+      const res = await fetch('/api/mt5-connect', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.ok) {
+          renderAccount(data.account);
+          return data.account;
+        }
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  async function connectMt5(login, server) {
+    const res = await fetch('/api/mt5-connect', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ login, server })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || 'Gagal menautkan akun MT5');
+    }
+    renderAccount(data.account);
+    return data;
+  }
+
+  async function disconnectMt5(login) {
+    const targetLogin = login || (state.account && state.account.login) || '';
+    if (!targetLogin) {
+      renderAccount(null);
+      return;
+    }
+    const res = await fetch(`/api/mt5-connect?login=${encodeURIComponent(targetLogin)}`, {
+      method: 'DELETE'
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || 'Gagal memutuskan akun MT5');
+    }
+    renderAccount(null);
   }
 
   async function initSupabaseRealtime() {
@@ -102,24 +284,50 @@
     const { data: { session } } = await sb.auth.getSession();
     if (!session) return;
 
-    const { data: accounts } = await sb
-      .from('mt5_accounts')
-      .select('*')
-      .order('updated_at', { ascending: false })
-      .limit(1);
+    // 1. Muat akun MT5 asli dari server/Supabase
+    await refreshAccount();
 
-    if (accounts && accounts[0]) renderAccount(accounts[0]);
+    // 2. Muat quote MT5 terbaru dari Supabase jika ada
+    try {
+      const { data: mqRows } = await sb
+        .from('market_quotes')
+        .select('*')
+        .order('updated_at', { ascending: false })
+        .limit(100);
+      if (Array.isArray(mqRows) && mqRows.length) {
+        const cutoff = Date.now() - 10 * 60 * 1000;
+        mqRows.forEach(r => {
+          if (r.updated_at && new Date(r.updated_at).getTime() >= cutoff) {
+            handleQuote({ ...r, source: 'mt5' });
+          }
+        });
+      }
+    } catch (e) {}
 
+    // 3. Subscribe Supabase Realtime untuk mt5_accounts & market_quotes
     sb.channel('fhrydl-live-channel')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'mt5_accounts' }, payload => {
         if (payload.new) renderAccount(payload.new);
       })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'market_quotes' }, payload => {
+        if (payload.new) handleQuote({ ...payload.new, source: 'mt5' });
+      })
       .subscribe();
   }
 
+  window.FHRYDL_LIVE = {
+    state,
+    connectMt5,
+    disconnectMt5,
+    refreshAccount,
+    loadLiveQuotes
+  };
+
   document.addEventListener('DOMContentLoaded', () => {
+    setFeedBadge('connecting');
     loadLiveQuotes();
-    setInterval(loadLiveQuotes, 60000);
+    setInterval(loadLiveQuotes, 5000);
+    startBinanceWS();
     initSupabaseRealtime();
   });
 })();

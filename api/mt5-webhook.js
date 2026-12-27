@@ -1,5 +1,5 @@
 // Vercel Serverless Function: /api/mt5-webhook
-// Menerima data akun + harga pasar real-time dari EA MetaTrader 5.
+// Menerima data akun real-time (balance, equity, margin, positions) + harga pasar dari EA MetaTrader 5.
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
@@ -18,10 +18,15 @@ export default async function handler(req, res) {
     const {
       login,
       server = '',
+      name = '',
+      currency = 'USD',
+      leverage = 0,
+      account_type = 'REAL',
       balance = 0,
       equity = 0,
       margin = 0,
       free_margin = 0,
+      profit = 0,
       positions = [],
       quotes = []
     } = body || {};
@@ -44,18 +49,24 @@ export default async function handler(req, res) {
       Prefer: 'resolution=merge-duplicates,return=minimal'
     };
 
-    // 1. Upsert data akun MT5
-    const accRes = await fetch(`${sbUrl}/rest/v1/mt5_accounts`, {
+    // 1. Upsert data akun MT5 real-time
+    const accRes = await fetch(`${sbUrl}/rest/v1/mt5_accounts?on_conflict=login`, {
       method: 'POST',
       headers,
       body: JSON.stringify({
         login: String(login),
         server: String(server),
+        name: String(name),
+        currency: String(currency),
+        leverage: Number(leverage || 0),
+        account_type: String(account_type || 'REAL'),
         balance: Number(balance),
         equity: Number(equity),
         margin: Number(margin),
         free_margin: Number(free_margin),
+        profit: Number(profit),
         positions: Array.isArray(positions) ? positions : [],
+        connected: true,
         updated_at: now
       })
     });
@@ -65,7 +76,7 @@ export default async function handler(req, res) {
       return res.status(502).json({ error: 'Gagal simpan mt5_accounts', detail: text });
     }
 
-    // 2. Upsert harga pasar (jika dikirim oleh EA)
+    // 2. Upsert harga pasar broker MT5 (jika dikirim oleh EA)
     if (Array.isArray(quotes) && quotes.length > 0) {
       const rows = quotes
         .filter(q => q && q.symbol)
@@ -79,7 +90,7 @@ export default async function handler(req, res) {
         }));
 
       if (rows.length > 0) {
-        const qRes = await fetch(`${sbUrl}/rest/v1/market_quotes`, {
+        const qRes = await fetch(`${sbUrl}/rest/v1/market_quotes?on_conflict=symbol`, {
           method: 'POST',
           headers,
           body: JSON.stringify(rows)
