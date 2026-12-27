@@ -217,45 +217,76 @@ export default async function handler(req, res) {
       let metaAccountId = metaAcc?.id || '';
       let metaRegion = metaAcc?.region || '';
 
+      let resolvedServer = server;
       if (!metaAccountId) {
-        const txId = randomTxId();
-        let provRes = null;
-        let provData = {};
-        for (let attempt = 0; attempt < 3; attempt++) {
-          provRes = await fetch(`${PROVISIONING_BASE}/users/current/accounts`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'auth-token': metaToken,
-              'transaction-id': txId
-            },
-            body: JSON.stringify({
-              login,
-              password,
-              name: `FHRYDL-${login}`,
-              server,
-              platform: 'mt5',
-              magic: 0,
-              type: 'cloud-g2'
-            })
-          });
-          provData = await provRes.json().catch(() => ({}));
-          if (provRes.status !== 202) break;
-          await sleep(1500);
+        const tryCreate = async (srvName) => {
+          const txId = randomTxId();
+          let pRes = null;
+          let pData = {};
+          for (let attempt = 0; attempt < 3; attempt++) {
+            pRes = await fetch(`${PROVISIONING_BASE}/users/current/accounts`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'auth-token': metaToken,
+                'transaction-id': txId
+              },
+              body: JSON.stringify({
+                login,
+                password,
+                name: `FHRYDL-${login}`,
+                server: srvName,
+                platform: 'mt5',
+                magic: 0,
+                type: 'cloud-g2'
+              })
+            });
+            pData = await pRes.json().catch(() => ({}));
+            if (pRes.status !== 202) break;
+            await sleep(1500);
+          }
+          return { pRes, pData };
+        };
+
+        let { pRes: provRes, pData: provData } = await tryCreate(resolvedServer);
+
+        // Jika nama server berbeda format di MetaApi (mis. JustMarkets-Demo6 -> JustMarkets-DEM06), otomatis coba saran pertama
+        if ((!provRes.ok && provRes.status !== 202) && typeof provData.message === 'string') {
+          const m = provData.message.match(/Suggested server names:\s*([^.()\n]+)/i);
+          if (m && m[1]) {
+            const firstSuggested = m[1].split(',')[0].trim();
+            if (firstSuggested && firstSuggested !== resolvedServer) {
+              const existingSuggested = await findExistingMetaApiAccount(login, firstSuggested, metaToken);
+              if (existingSuggested && existingSuggested.id) {
+                resolvedServer = firstSuggested;
+                metaAccountId = existingSuggested.id;
+                metaRegion = existingSuggested.region || '';
+              } else {
+                const retry = await tryCreate(firstSuggested);
+                provRes = retry.pRes;
+                provData = retry.pData;
+                if (provRes.ok || provRes.status === 202) {
+                  resolvedServer = firstSuggested;
+                }
+              }
+            }
+          }
         }
 
-        if (!provRes.ok && provRes.status !== 202) {
-          return res.status(400).json({
-            error: provData.message || 'Gagal menghubungkan ke broker MT5. Periksa kembali Login, Server, dan Password Investor.'
-          });
-        }
+        if (!metaAccountId) {
+          if (!provRes.ok && provRes.status !== 202) {
+            return res.status(400).json({
+              error: provData.message || 'Gagal menghubungkan ke broker MT5. Periksa kembali Login, Server, dan Password Investor.'
+            });
+          }
 
-        if (provData.id && String(provData.id).length > 8) {
-          metaAccountId = provData.id;
-        } else {
-          metaAcc = await findExistingMetaApiAccount(login, server, metaToken);
-          metaAccountId = metaAcc?.id || '';
-          metaRegion = metaAcc?.region || '';
+          if (provData.id && String(provData.id).length > 8) {
+            metaAccountId = provData.id;
+          } else {
+            metaAcc = await findExistingMetaApiAccount(login, resolvedServer, metaToken);
+            metaAccountId = metaAcc?.id || '';
+            metaRegion = metaAcc?.region || '';
+          }
         }
       }
 
@@ -290,7 +321,7 @@ export default async function handler(req, res) {
 
       const payload = {
         login,
-        server,
+        server: resolvedServer,
         user_id: user.id,
         connected: true,
         metaapi_account_id: metaAccountId,
