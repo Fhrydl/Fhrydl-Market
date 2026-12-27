@@ -568,6 +568,11 @@
         } catch (err) {
           clearInterval(ticker);
           setMt5Progress(0, '', false);
+          const msgEl = document.getElementById('mt5StatusMsg');
+          if (msgEl) {
+            msgEl.className = 'status err';
+            msgEl.textContent = err.message || 'Gagal menautkan akun MT5';
+          }
           showToast(err.message || 'Gagal menautkan akun MT5', 'err');
         } finally {
           if (btn) btn.disabled = false;

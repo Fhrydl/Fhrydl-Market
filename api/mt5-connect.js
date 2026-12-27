@@ -275,6 +275,7 @@ export default async function handler(req, res) {
 
         if (!metaAccountId) {
           if (!provRes.ok && provRes.status !== 202) {
+            console.error('MetaApi provisioning error:', provRes.status, JSON.stringify(provData));
             return res.status(400).json({
               error: provData.message || 'Gagal menghubungkan ke broker MT5. Periksa kembali Login, Server, dan Password Investor.'
             });
