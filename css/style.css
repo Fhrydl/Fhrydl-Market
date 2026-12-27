@@ -955,6 +955,88 @@
     .grid-2, .grid-3 { grid-template-columns: 1fr; }
     .content { padding: 14px 12px 24px; }
     .topbar { padding: 0 12px; }
+
+    /* Nonaktifkan scroll samping pada code block */
+    .code-box {
+      overflow-x: visible;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    /* Ubah semua .table-wrap menjadi daftar kartu vertikal */
+    .table-wrap {
+      overflow-x: visible;
+      border: none;
+      border-radius: 0;
+      background: transparent;
+    }
+    .table-wrap table {
+      min-width: 0 !important;
+      width: 100%;
+      display: block;
+      font-size: 0.84rem;
+    }
+    .table-wrap thead {
+      display: none;
+    }
+    .table-wrap tbody {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .table-wrap tbody tr {
+      display: block;
+      background: var(--surface);
+      border: 1.5px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      box-shadow: var(--shadow-xs);
+    }
+    .table-wrap tbody tr:hover {
+      background: var(--surface);
+    }
+    .table-wrap td {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 7px 0;
+      border-bottom: 1px dashed var(--border-soft);
+      text-align: right;
+      white-space: normal;
+      word-break: break-word;
+    }
+    .table-wrap td:first-child {
+      padding-top: 2px;
+    }
+    .table-wrap td:last-child {
+      border-bottom: none;
+      padding-bottom: 2px;
+    }
+    .table-wrap td::before {
+      content: attr(data-label);
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--muted);
+      text-align: left;
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+    .table-wrap .num {
+      white-space: normal;
+    }
+    .table-wrap td[colspan] {
+      display: block;
+      text-align: center;
+      border-bottom: none;
+      padding: 12px 6px;
+    }
+    .table-wrap td[colspan]::before {
+      display: none;
+    }
   }
 
   @media (max-width: 480px) {
