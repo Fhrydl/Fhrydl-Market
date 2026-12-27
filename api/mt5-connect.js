@@ -1,7 +1,8 @@
 // Vercel Serverless Function: /api/mt5-connect
-// Menghubungkan akun MT5 asli via MetaApi Cloud (24/7 tanpa PC) dengan isolasi per-user.
+// Menghubungkan & menyimpan hingga 3 akun MT5 asli per user via MetaApi Cloud (24/7 tanpa PC).
 
 const PROVISIONING_BASE = 'https://mt-provisioning-api-v1.agiliumtrade.agiliumtrade.ai';
+const MAX_ACCOUNTS_PER_USER = 3;
 
 function getCookie(cookieHeader, name) {
   if (!cookieHeader) return null;
@@ -88,6 +89,16 @@ async function syncFromMetaApi(account, metaToken) {
   };
 }
 
+async function fetchUserAccounts(sbUrl, sbHeaders, userId) {
+  const r = await fetch(
+    `${sbUrl}/rest/v1/mt5_accounts?user_id=eq.${encodeURIComponent(userId)}&connected=eq.true&order=updated_at.desc&limit=${MAX_ACCOUNTS_PER_USER}`,
+    { headers: sbHeaders }
+  );
+  if (!r.ok) return [];
+  const rows = await r.json();
+  return Array.isArray(rows) ? rows : [];
+}
+
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
@@ -117,21 +128,13 @@ export default async function handler(req, res) {
   const metaToken = process.env.METAAPI_TOKEN || '';
 
   if (req.method === 'GET') {
-    const login = req.query.login ? String(req.query.login).trim() : '';
-    const check = req.query.check === '1';
+    const reqLogin = req.query.login ? String(req.query.login).trim() : '';
+    const accounts = await fetchUserAccounts(sbUrl, sbHeaders, user.id);
 
-    // Selalu isolasi data berdasarkan user_id yang sedang login
-    const filter = login
-      ? `user_id=eq.${encodeURIComponent(user.id)}&login=eq.${encodeURIComponent(login)}`
-      : `user_id=eq.${encodeURIComponent(user.id)}&connected=eq.true`;
+    let acc = reqLogin
+      ? accounts.find(a => String(a.login) === reqLogin) || accounts[0] || null
+      : accounts[0] || null;
 
-    const r = await fetch(`${sbUrl}/rest/v1/mt5_accounts?${filter}&order=updated_at.desc&limit=1`, { headers: sbHeaders });
-    if (!r.ok) {
-      const text = await r.text();
-      return res.status(502).json({ error: 'Gagal membaca mt5_accounts', detail: text });
-    }
-    const rows = await r.json();
-    let acc = rows[0] || null;
     let ready = false;
     let metaState = '';
     let connStatus = '';
@@ -165,6 +168,8 @@ export default async function handler(req, res) {
             body: JSON.stringify({ ...fresh, metaapi_region: acc.metaapi_region })
           });
           acc = { ...acc, ...fresh };
+          const idx = accounts.findIndex(a => a.login === acc.login);
+          if (idx >= 0) accounts[idx] = acc;
         }
       } catch (e) {}
     }
@@ -175,6 +180,8 @@ export default async function handler(req, res) {
       state: metaState,
       connectionStatus: connStatus,
       account: acc,
+      accounts,
+      max_accounts: MAX_ACCOUNTS_PER_USER,
       cloud_enabled: Boolean(metaToken)
     });
   }
@@ -194,6 +201,15 @@ export default async function handler(req, res) {
       }
       if (!metaToken) {
         return res.status(500).json({ error: 'METAAPI_TOKEN belum dikonfigurasi di Vercel' });
+      }
+
+      // Cek batas maksimal 3 akun per user
+      const userAccounts = await fetchUserAccounts(sbUrl, sbHeaders, user.id);
+      const alreadyLinked = userAccounts.some(a => String(a.login) === login);
+      if (!alreadyLinked && userAccounts.length >= MAX_ACCOUNTS_PER_USER) {
+        return res.status(400).json({
+          error: `Batas maksimal ${MAX_ACCOUNTS_PER_USER} akun MT5 tercapai. Putuskan salah satu akun terlebih dahulu.`
+        });
       }
 
       // 1. Cek apakah akun sudah ada di MetaApi agar tidak duplikat
@@ -304,12 +320,16 @@ export default async function handler(req, res) {
       }
       const saved = await upRes.json();
       const acc = saved[0] || payload;
+      const updatedAccounts = await fetchUserAccounts(sbUrl, sbHeaders, user.id);
+
       return res.status(200).json({
         ok: true,
         ready: Boolean(cloudSynced),
         state: metaState,
         connectionStatus: connStatus,
-        account: acc
+        account: acc,
+        accounts: updatedAccounts,
+        max_accounts: MAX_ACCOUNTS_PER_USER
       });
     } catch (err) {
       return res.status(500).json({ error: err.message || 'Server error' });
@@ -329,7 +349,8 @@ export default async function handler(req, res) {
       const text = await delRes.text();
       return res.status(502).json({ error: 'Gagal memutuskan akun MT5', detail: text });
     }
-    return res.status(200).json({ ok: true });
+    const remaining = await fetchUserAccounts(sbUrl, sbHeaders, user.id);
+    return res.status(200).json({ ok: true, accounts: remaining, account: remaining[0] || null });
   }
 
   return res.status(405).json({ error: 'Method not allowed' });

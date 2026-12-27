@@ -556,12 +556,15 @@
 
           clearInterval(ticker);
           if (ready) {
-            setMt5Progress(100, 'Berhasil terhubung! Saldo asli aktif.', true);
-            showToast('Akun MT5 asli berhasil terhubung!', 'ok');
+            setMt5Progress(100, 'Berhasil terhubung! Akun otomatis tersimpan.', true);
+            showToast('Akun MT5 asli berhasil terhubung & tersimpan!', 'ok');
           } else {
-            setMt5Progress(95, 'Menunggu sinkronisasi akhir dari broker...', true);
-            showToast('Akun tertaut, sinkronisasi broker sedang berjalan.', 'ok');
+            setMt5Progress(100, 'Akun tersimpan! Sinkronisasi broker aktif.', true);
+            showToast('Akun MT5 berhasil disimpan.', 'ok');
           }
+          document.getElementById('mt5Login').value = '';
+          document.getElementById('mt5Server').value = '';
+          if (passEl) passEl.value = '';
         } catch (err) {
           clearInterval(ticker);
           setMt5Progress(0, '', false);

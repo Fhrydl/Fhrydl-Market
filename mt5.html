@@ -52,6 +52,13 @@
   </div>
   <div class="card accent-top">
     <div class="card-head"><h2>Ringkasan Akun MT5</h2><span class="muted" id="mt5AccountMeta">Belum ada akun tertaut</span></div>
+    <div id="mt5SavedAccountsWrap" style="margin-bottom:12px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:0.75rem">
+        <strong>Akun Tersimpan (<span id="mt5SavedCount">0</span>/3)</strong>
+        <span class="muted">Klik akun untuk lihat saldo &amp; posisi</span>
+      </div>
+      <div id="mt5SavedList" style="display:flex;gap:8px;flex-wrap:wrap"></div>
+    </div>
     <div class="grid-2">
       <div class="kpi-card cyan"><span class="kpi-label">Balance Asli</span><span class="kpi-value" id="mt5Bal">$0.00</span></div>
       <div class="kpi-card green"><span class="kpi-label">Equity</span><span class="kpi-value" id="mt5Eq">$0.00</span></div>

@@ -20,6 +20,8 @@
   const state = {
     quotes: new Map(),
     account: null,
+    accounts: [],
+    activeLogin: localStorage.getItem('fhrydl_active_mt5_login') || '',
     isLive: false,
     sources: new Set(),
     ws: null
@@ -146,8 +148,45 @@
     } catch (e) {}
   }
 
-  function renderAccount(acc) {
+  function renderSavedAccounts() {
+    const countEl = document.getElementById('mt5SavedCount');
+    const listEl = document.getElementById('mt5SavedList');
+    if (countEl) countEl.textContent = String(state.accounts.length);
+    if (!listEl) return;
+
+    if (!state.accounts.length) {
+      listEl.innerHTML = '<span class="muted" style="font-size:0.78rem">Belum ada akun MT5 tersimpan.</span>';
+      return;
+    }
+
+    listEl.innerHTML = state.accounts.map(a => {
+      const active = state.account && String(state.account.login) === String(a.login);
+      const cur = a.currency || 'USD';
+      return `<div style="display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border:1.5px solid var(--border);border-radius:8px;background:${active ? 'var(--accent-soft)' : 'var(--surface)'}">
+        <button type="button" class="sm ${active ? '' : 'secondary'}" onclick="window.FHRYDL_LIVE.selectAccount('${esc(a.login)}')" style="padding:3px 8px">
+          ${esc(a.login)} (${fmtMoney(a.balance, cur)})
+        </button>
+        <button type="button" class="sm danger" onclick="window.FHRYDL_LIVE.removeSavedAccount('${esc(a.login)}')" title="Putuskan akun" style="padding:3px 7px">&times;</button>
+      </div>`;
+    }).join('');
+  }
+
+  function renderAccount(acc, accountsList = null) {
+    if (Array.isArray(accountsList)) {
+      state.accounts = accountsList;
+    } else if (acc && acc.connected !== false) {
+      const idx = state.accounts.findIndex(x => String(x.login) === String(acc.login));
+      if (idx >= 0) state.accounts[idx] = acc;
+      else if (state.accounts.length < 3) state.accounts.unshift(acc);
+    }
+
     state.account = acc || null;
+    if (acc && acc.login) {
+      state.activeLogin = String(acc.login);
+      try { localStorage.setItem('fhrydl_active_mt5_login', state.activeLogin); } catch (e) {}
+    }
+
+    renderSavedAccounts();
 
     const pill = document.getElementById('mt5ConnPill');
     const disc = document.getElementById('mt5DisconnectBtn');
@@ -226,20 +265,33 @@
 
   async function refreshAccount(login = '', check = false) {
     try {
+      const targetLogin = login || state.activeLogin || '';
       const qs = new URLSearchParams();
-      if (login) qs.set('login', login);
+      if (targetLogin) qs.set('login', targetLogin);
       if (check) qs.set('check', '1');
       const url = '/api/mt5-connect' + (qs.toString() ? '?' + qs.toString() : '');
       const res = await fetch(url, { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
         if (data && data.ok) {
-          renderAccount(data.account);
+          renderAccount(data.account, Array.isArray(data.accounts) ? data.accounts : null);
           return data;
         }
       }
     } catch (e) {}
     return null;
+  }
+
+  async function selectAccount(login) {
+    state.activeLogin = String(login);
+    try { localStorage.setItem('fhrydl_active_mt5_login', state.activeLogin); } catch (e) {}
+    const found = state.accounts.find(a => String(a.login) === state.activeLogin) || null;
+    if (found) renderAccount(found, state.accounts);
+    await refreshAccount(state.activeLogin, true);
+  }
+
+  async function removeSavedAccount(login) {
+    await disconnectMt5(login);
   }
 
   async function connectMt5(login, server, password = '') {
@@ -252,24 +304,28 @@
     if (!res.ok || !data.ok) {
       throw new Error(data.error || 'Gagal menautkan akun MT5');
     }
-    renderAccount(data.account);
+    renderAccount(data.account, Array.isArray(data.accounts) ? data.accounts : null);
     return data;
   }
 
   async function disconnectMt5(login) {
     const targetLogin = login || (state.account && state.account.login) || '';
     if (!targetLogin) {
-      renderAccount(null);
+      renderAccount(null, []);
       return;
     }
     const res = await fetch(`/api/mt5-connect?login=${encodeURIComponent(targetLogin)}`, {
       method: 'DELETE'
     });
+    const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
       throw new Error(data.error || 'Gagal memutuskan akun MT5');
     }
-    renderAccount(null);
+    if (state.activeLogin === String(targetLogin)) {
+      state.activeLogin = data.account ? String(data.account.login) : '';
+      try { localStorage.setItem('fhrydl_active_mt5_login', state.activeLogin); } catch (e) {}
+    }
+    renderAccount(data.account || null, Array.isArray(data.accounts) ? data.accounts : []);
   }
 
   async function initSupabaseRealtime() {
@@ -319,6 +375,8 @@
     connectMt5,
     disconnectMt5,
     refreshAccount,
+    selectAccount,
+    removeSavedAccount,
     loadLiveQuotes
   };
 
