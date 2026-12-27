@@ -1,6 +1,5 @@
 // Vercel Serverless Function: /api/mt5-connect
-// Mengambil status akun MT5 asli dari Supabase & menghubungkan akun MT5 langsung via MetaApi Cloud (tanpa PC/EA)
-// atau melalui EA Bridge (FhrydlBridge.mq5).
+// Menghubungkan akun MT5 asli via MetaApi Cloud (24/7 tanpa PC) dengan isolasi per-user.
 
 const PROVISIONING_BASE = 'https://mt-provisioning-api-v1.agiliumtrade.agiliumtrade.ai';
 
@@ -28,6 +27,23 @@ async function verifyUser(req, sbUrl, sbAnon) {
 
 function randomTxId() {
   return Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+}
+
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function findExistingMetaApiAccount(login, server, metaToken) {
+  const r = await fetch(`${PROVISIONING_BASE}/users/current/accounts`, {
+    headers: { 'auth-token': metaToken, Accept: 'application/json' }
+  });
+  if (!r.ok) return null;
+  const list = await r.json();
+  if (!Array.isArray(list)) return null;
+  return list.find(a =>
+    String(a.login) === String(login) &&
+    String(a.server || '').toLowerCase() === String(server).toLowerCase()
+  ) || null;
 }
 
 async function syncFromMetaApi(account, metaToken) {
@@ -102,9 +118,13 @@ export default async function handler(req, res) {
 
   if (req.method === 'GET') {
     const login = req.query.login ? String(req.query.login).trim() : '';
+    const check = req.query.check === '1';
+
+    // Selalu isolasi data berdasarkan user_id yang sedang login
     const filter = login
-      ? `login=eq.${encodeURIComponent(login)}`
-      : `connected=eq.true`;
+      ? `user_id=eq.${encodeURIComponent(user.id)}&login=eq.${encodeURIComponent(login)}`
+      : `user_id=eq.${encodeURIComponent(user.id)}&connected=eq.true`;
+
     const r = await fetch(`${sbUrl}/rest/v1/mt5_accounts?${filter}&order=updated_at.desc&limit=1`, { headers: sbHeaders });
     if (!r.ok) {
       const text = await r.text();
@@ -112,23 +132,51 @@ export default async function handler(req, res) {
     }
     const rows = await r.json();
     let acc = rows[0] || null;
+    let ready = false;
+    let metaState = '';
+    let connStatus = '';
 
-    // Jika akun terhubung via MetaApi Cloud, tarik saldo & posisi terbaru secara live
-    if (acc && acc.connected && acc.metaapi_account_id && metaToken) {
+    if (acc && acc.connected && acc.metaapi_account_id && metaToken && acc.metaapi_account_id.length > 8) {
       try {
+        const detRes = await fetch(`${PROVISIONING_BASE}/users/current/accounts/${encodeURIComponent(acc.metaapi_account_id)}`, {
+          headers: { 'auth-token': metaToken, Accept: 'application/json' }
+        });
+        if (detRes.ok) {
+          const det = await detRes.json();
+          metaState = det.state || '';
+          connStatus = det.connectionStatus || '';
+          if (det.region && det.region !== acc.metaapi_region) {
+            acc.metaapi_region = det.region;
+          }
+          if (metaState === 'UNDEPLOYED' || metaState === 'CREATED') {
+            await fetch(`${PROVISIONING_BASE}/users/current/accounts/${encodeURIComponent(acc.metaapi_account_id)}/deploy`, {
+              method: 'POST',
+              headers: { 'auth-token': metaToken }
+            }).catch(() => {});
+          }
+        }
+
         const fresh = await syncFromMetaApi(acc, metaToken);
         if (fresh) {
+          ready = true;
           await fetch(`${sbUrl}/rest/v1/mt5_accounts?login=eq.${encodeURIComponent(acc.login)}`, {
             method: 'PATCH',
             headers: sbHeaders,
-            body: JSON.stringify(fresh)
+            body: JSON.stringify({ ...fresh, metaapi_region: acc.metaapi_region })
           });
           acc = { ...acc, ...fresh };
         }
       } catch (e) {}
     }
 
-    return res.status(200).json({ ok: true, account: acc, cloud_enabled: Boolean(metaToken) });
+    return res.status(200).json({
+      ok: true,
+      ready: ready || Boolean(acc && Number(acc.balance) > 0),
+      state: metaState,
+      connectionStatus: connStatus,
+      account: acc,
+      cloud_enabled: Boolean(metaToken)
+    });
   }
 
   if (req.method === 'POST') {
@@ -141,53 +189,88 @@ export default async function handler(req, res) {
       if (!login || !server) {
         return res.status(400).json({ error: 'Nomor login dan server MT5 wajib diisi' });
       }
+      if (!password) {
+        return res.status(400).json({ error: 'Password Investor wajib diisi untuk koneksi Cloud 24/7' });
+      }
+      if (!metaToken) {
+        return res.status(500).json({ error: 'METAAPI_TOKEN belum dikonfigurasi di Vercel' });
+      }
 
-      const existRes = await fetch(`${sbUrl}/rest/v1/mt5_accounts?login=eq.${encodeURIComponent(login)}&limit=1`, { headers: sbHeaders });
-      const existing = existRes.ok ? await existRes.json() : [];
-      const current = existing[0] || null;
+      // 1. Cek apakah akun sudah ada di MetaApi agar tidak duplikat
+      let metaAcc = await findExistingMetaApiAccount(login, server, metaToken);
+      let metaAccountId = metaAcc?.id || '';
+      let metaRegion = metaAcc?.region || '';
 
-      let metaAccountId = current?.metaapi_account_id || '';
-      let metaRegion = current?.metaapi_region || '';
-      let cloudSynced = null;
-
-      // Jika password diisi & METAAPI_TOKEN tersedia, hubungkan langsung ke Cloud MT5 (tanpa PC/EA)
-      if (password && metaToken) {
-        const provRes = await fetch(`${PROVISIONING_BASE}/users/current/accounts`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'auth-token': metaToken,
-            'transaction-id': randomTxId()
-          },
-          body: JSON.stringify({
-            login,
-            password,
-            name: `FHRYDL-${login}`,
-            server,
-            platform: 'mt5',
-            magic: 0,
-            type: 'cloud-g2'
-          })
-        });
-        const provData = await provRes.json().catch(() => ({}));
-        if (!provRes.ok && provRes.status !== 202) {
-          return res.status(400).json({ error: provData.message || 'Gagal menghubungkan ke Cloud MT5 MetaApi' });
-        }
-        if (provData.id) {
-          metaAccountId = provData.id;
-          // Ambil region akun dari MetaApi
-          const detRes = await fetch(`${PROVISIONING_BASE}/users/current/accounts/${encodeURIComponent(metaAccountId)}`, {
-            headers: { 'auth-token': metaToken }
+      if (!metaAccountId) {
+        const txId = randomTxId();
+        let provRes = null;
+        let provData = {};
+        for (let attempt = 0; attempt < 3; attempt++) {
+          provRes = await fetch(`${PROVISIONING_BASE}/users/current/accounts`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'auth-token': metaToken,
+              'transaction-id': txId
+            },
+            body: JSON.stringify({
+              login,
+              password,
+              name: `FHRYDL-${login}`,
+              server,
+              platform: 'mt5',
+              magic: 0,
+              type: 'cloud-g2'
+            })
           });
-          if (detRes.ok) {
-            const det = await detRes.json();
-            metaRegion = det.region || 'new-york';
-          }
-          try {
-            cloudSynced = await syncFromMetaApi({ metaapi_account_id: metaAccountId, metaapi_region: metaRegion }, metaToken);
-          } catch (e) {}
+          provData = await provRes.json().catch(() => ({}));
+          if (provRes.status !== 202) break;
+          await sleep(1500);
+        }
+
+        if (!provRes.ok && provRes.status !== 202) {
+          return res.status(400).json({
+            error: provData.message || 'Gagal menghubungkan ke broker MT5. Periksa kembali Login, Server, dan Password Investor.'
+          });
+        }
+
+        if (provData.id && String(provData.id).length > 8) {
+          metaAccountId = provData.id;
+        } else {
+          metaAcc = await findExistingMetaApiAccount(login, server, metaToken);
+          metaAccountId = metaAcc?.id || '';
+          metaRegion = metaAcc?.region || '';
         }
       }
+
+      if (!metaAccountId) {
+        return res.status(502).json({ error: 'MetaApi belum mengembalikan ID akun. Coba tekan Tautkan Akun sekali lagi.' });
+      }
+
+      // 2. Pastikan akun di-deploy & ambil region
+      const detRes = await fetch(`${PROVISIONING_BASE}/users/current/accounts/${encodeURIComponent(metaAccountId)}`, {
+        headers: { 'auth-token': metaToken, Accept: 'application/json' }
+      });
+      let metaState = '';
+      let connStatus = '';
+      if (detRes.ok) {
+        const det = await detRes.json();
+        metaRegion = det.region || metaRegion || 'new-york';
+        metaState = det.state || '';
+        connStatus = det.connectionStatus || '';
+        if (metaState !== 'DEPLOYED') {
+          await fetch(`${PROVISIONING_BASE}/users/current/accounts/${encodeURIComponent(metaAccountId)}/deploy`, {
+            method: 'POST',
+            headers: { 'auth-token': metaToken }
+          }).catch(() => {});
+        }
+      }
+
+      // 3. Coba sinkron awal jika sudah langsung terkoneksi
+      let cloudSynced = null;
+      try {
+        cloudSynced = await syncFromMetaApi({ metaapi_account_id: metaAccountId, metaapi_region: metaRegion }, metaToken);
+      } catch (e) {}
 
       const payload = {
         login,
@@ -196,17 +279,17 @@ export default async function handler(req, res) {
         connected: true,
         metaapi_account_id: metaAccountId,
         metaapi_region: metaRegion,
-        name: cloudSynced?.name ?? current?.name ?? '',
-        currency: cloudSynced?.currency ?? current?.currency ?? 'USD',
-        leverage: cloudSynced?.leverage ?? current?.leverage ?? 0,
-        account_type: cloudSynced?.account_type ?? current?.account_type ?? 'REAL',
-        balance: cloudSynced?.balance ?? (current ? Number(current.balance || 0) : 0),
-        equity: cloudSynced?.equity ?? (current ? Number(current.equity || 0) : 0),
-        margin: cloudSynced?.margin ?? (current ? Number(current.margin || 0) : 0),
-        free_margin: cloudSynced?.free_margin ?? (current ? Number(current.free_margin || 0) : 0),
-        profit: cloudSynced?.profit ?? (current ? Number(current.profit || 0) : 0),
-        positions: cloudSynced?.positions ?? (current && Array.isArray(current.positions) ? current.positions : []),
-        updated_at: cloudSynced?.updated_at ?? (current?.updated_at || new Date().toISOString())
+        name: cloudSynced?.name ?? '',
+        currency: cloudSynced?.currency ?? 'USD',
+        leverage: cloudSynced?.leverage ?? 0,
+        account_type: cloudSynced?.account_type ?? 'REAL',
+        balance: cloudSynced?.balance ?? 0,
+        equity: cloudSynced?.equity ?? 0,
+        margin: cloudSynced?.margin ?? 0,
+        free_margin: cloudSynced?.free_margin ?? 0,
+        profit: cloudSynced?.profit ?? 0,
+        positions: cloudSynced?.positions ?? [],
+        updated_at: cloudSynced?.updated_at ?? new Date().toISOString()
       };
 
       const upRes = await fetch(`${sbUrl}/rest/v1/mt5_accounts?on_conflict=login`, {
@@ -217,15 +300,16 @@ export default async function handler(req, res) {
 
       if (!upRes.ok) {
         const text = await upRes.text();
-        return res.status(502).json({ error: 'Gagal menautkan akun MT5', detail: text });
+        return res.status(502).json({ error: 'Gagal menyimpan data akun MT5', detail: text });
       }
       const saved = await upRes.json();
       const acc = saved[0] || payload;
       return res.status(200).json({
         ok: true,
-        account: acc,
-        cloud_enabled: Boolean(metaToken),
-        has_live_ea_data: Boolean(Number(acc.balance) > 0 || acc.metaapi_account_id)
+        ready: Boolean(cloudSynced),
+        state: metaState,
+        connectionStatus: connStatus,
+        account: acc
       });
     } catch (err) {
       return res.status(500).json({ error: err.message || 'Server error' });
@@ -236,7 +320,7 @@ export default async function handler(req, res) {
     const login = String(req.query.login || '').trim();
     if (!login) return res.status(400).json({ error: 'Parameter login wajib diisi' });
 
-    const delRes = await fetch(`${sbUrl}/rest/v1/mt5_accounts?login=eq.${encodeURIComponent(login)}`, {
+    const delRes = await fetch(`${sbUrl}/rest/v1/mt5_accounts?login=eq.${encodeURIComponent(login)}&user_id=eq.${encodeURIComponent(user.id)}`, {
       method: 'PATCH',
       headers: sbHeaders,
       body: JSON.stringify({ connected: false })

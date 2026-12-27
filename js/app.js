@@ -507,18 +507,67 @@
       renderIndicators();
     }
     if (PAGE === 'mt5') {
+      function setMt5Progress(pct, label, show = true) {
+        const wrap = document.getElementById('mt5ProgressWrap');
+        const bar = document.getElementById('mt5ProgressBar');
+        const pctEl = document.getElementById('mt5ProgressPct');
+        const lblEl = document.getElementById('mt5ProgressLabel');
+        if (!wrap) return;
+        wrap.classList.toggle('hidden', !show);
+        if (bar) bar.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+        if (pctEl) pctEl.textContent = `${Math.round(pct)}%`;
+        if (lblEl && label) lblEl.textContent = label;
+      }
+
       window.connectMt5 = async function (e) {
         e.preventDefault();
         const login = document.getElementById('mt5Login').value.trim();
         const server = document.getElementById('mt5Server').value.trim();
         const passEl = document.getElementById('mt5Investor');
         const password = passEl ? passEl.value.trim() : '';
+        const btn = document.getElementById('mt5SubmitBtn');
         if (!window.FHRYDL_LIVE) return;
+
+        if (btn) btn.disabled = true;
+        let pct = 5;
+        setMt5Progress(pct, 'Mengirim kredensial ke server broker...', true);
+
+        const ticker = setInterval(() => {
+          if (pct < 88) {
+            pct = Math.min(88, pct + 3);
+            setMt5Progress(pct, pct < 30 ? 'Mendaftarkan terminal cloud MT5...' : pct < 65 ? 'Menghubungkan ke server broker...' : 'Mengambil saldo & posisi asli...', true);
+          }
+        }, 700);
+
         try {
           const res = await window.FHRYDL_LIVE.connectMt5(login, server, password);
-          showToast(res.has_live_ea_data ? 'Akun MT5 asli terhubung real-time!' : 'Akun MT5 tertaut. Menunggu sinkronisasi data.', 'ok');
+          let ready = Boolean(res.ready);
+          let attempts = 0;
+
+          while (!ready && attempts < 20) {
+            attempts++;
+            await new Promise(r => setTimeout(r, 2000));
+            const checkRes = await window.FHRYDL_LIVE.refreshAccount(login, true);
+            if (checkRes && checkRes.ready) {
+              ready = true;
+              break;
+            }
+          }
+
+          clearInterval(ticker);
+          if (ready) {
+            setMt5Progress(100, 'Berhasil terhubung! Saldo asli aktif.', true);
+            showToast('Akun MT5 asli berhasil terhubung!', 'ok');
+          } else {
+            setMt5Progress(95, 'Menunggu sinkronisasi akhir dari broker...', true);
+            showToast('Akun tertaut, sinkronisasi broker sedang berjalan.', 'ok');
+          }
         } catch (err) {
+          clearInterval(ticker);
+          setMt5Progress(0, '', false);
           showToast(err.message || 'Gagal menautkan akun MT5', 'err');
+        } finally {
+          if (btn) btn.disabled = false;
         }
       };
       window.disconnectMt5 = async function () {

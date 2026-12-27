@@ -153,8 +153,6 @@
     const disc = document.getElementById('mt5DisconnectBtn');
     const msg = document.getElementById('mt5StatusMsg');
     const metaEl = document.getElementById('mt5AccountMeta');
-    const loginInput = document.getElementById('mt5Login');
-    const serverInput = document.getElementById('mt5Server');
 
     if (!acc || acc.connected === false) {
       if (pill) { pill.className = 'pill err'; pill.textContent = 'TERPUTUS'; }
@@ -177,9 +175,6 @@
 
     const cur = acc.currency || 'USD';
     const hasEaData = Number(acc.balance) > 0 || Number(acc.equity) > 0 || (Array.isArray(acc.positions) && acc.positions.length > 0) || Boolean(acc.name);
-
-    if (loginInput && !loginInput.value) loginInput.value = acc.login || '';
-    if (serverInput && !serverInput.value) serverInput.value = acc.server || '';
 
     if (pill) {
       pill.className = hasEaData ? 'pill live' : 'pill demo';
@@ -229,14 +224,18 @@
     window.dispatchEvent(new CustomEvent('fhrydl:mt5-update', { detail: acc }));
   }
 
-  async function refreshAccount() {
+  async function refreshAccount(login = '', check = false) {
     try {
-      const res = await fetch('/api/mt5-connect', { cache: 'no-store' });
+      const qs = new URLSearchParams();
+      if (login) qs.set('login', login);
+      if (check) qs.set('check', '1');
+      const url = '/api/mt5-connect' + (qs.toString() ? '?' + qs.toString() : '');
+      const res = await fetch(url, { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
         if (data && data.ok) {
           renderAccount(data.account);
-          return data.account;
+          return data;
         }
       }
     } catch (e) {}
@@ -304,9 +303,9 @@
       }
     } catch (e) {}
 
-    // 3. Subscribe Supabase Realtime untuk mt5_accounts & market_quotes
+    // 3. Subscribe Supabase Realtime untuk mt5_accounts (hanya milik user ini) & market_quotes
     sb.channel('fhrydl-live-channel')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'mt5_accounts' }, payload => {
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'mt5_accounts', filter: `user_id=eq.${session.user.id}` }, payload => {
         if (payload.new) renderAccount(payload.new);
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'market_quotes' }, payload => {
