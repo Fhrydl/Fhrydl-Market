@@ -688,3 +688,38 @@
     });
   });
 })();
+
+/* ---------- Auto Label Tabel Responsif (Mobile Card View) ---------- */
+(function () {
+  function applyTableLabels() {
+    document.querySelectorAll('.table-wrap table').forEach((table) => {
+      const headers = Array.from(table.querySelectorAll('thead th')).map((th) =>
+        th.textContent.trim()
+      );
+      if (!headers.length) return;
+
+      table.querySelectorAll('tbody tr').forEach((tr) => {
+        tr.querySelectorAll('td').forEach((td, i) => {
+          if (td.hasAttribute('colspan')) return;
+          if (headers[i] && td.getAttribute('data-label') !== headers[i]) {
+            td.setAttribute('data-label', headers[i]);
+          }
+        });
+      });
+    });
+  }
+
+  function initResponsiveTables() {
+    applyTableLabels();
+    const observer = new MutationObserver(() => applyTableLabels());
+    document.querySelectorAll('.table-wrap tbody').forEach((tbody) => {
+      observer.observe(tbody, { childList: true, subtree: true });
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initResponsiveTables);
+  } else {
+    initResponsiveTables();
+  }
+})();
