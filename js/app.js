@@ -306,12 +306,15 @@
     }
   }
 
-  function signalCardHtml(s) {
+    function signalCardHtml(s) {
     const cCls = s.signal==='BUY'?'buy-card':s.signal==='SELL'?'sell-card':'wait-card';
     const bCls = s.signal==='BUY'?'buy':s.signal==='SELL'?'sell':'wait';
     const fCls = s.signal==='BUY'?'high':s.signal==='SELL'?'sell':'';
-    return `<div class="signal-card ${cCls}">
-      <div class="signal-top"><div><div class="sym-name">${s.symbol}</div><div class="muted">${s.cat} · ${s.tf} · RSI ${s.rsi}</div></div><span class="badge ${bCls}">${s.signal}</span></div>
+    const mkt = getMarketStatus(s.cat);
+    const mktBadge = `<span class="badge ${mkt.open?'buy':'sell'}">${mkt.open?'PASAR BUKA':'PASAR TUTUP'}</span>`;
+    return `<div class="signal-card ${cCls} ${mkt.open?'':'is-closed'}">
+      <div class="signal-top"><div><div class="sym-name">${s.symbol}</div><div class="muted">${s.cat} · ${s.tf} · RSI ${s.rsi}</div></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px"><span class="badge ${bCls}">${s.signal}</span>${mktBadge}</div></div>
+      ${mkt.open?'':`<div class="market-closed-note">Pasar sedang tutup — ${mkt.note}. Gunakan hanya sebagai referensi.</div>`}
       <div class="price-grid">
         <div><span>ENTRY</span><strong>${fmtPrice(s.entry,s.digits)}</strong></div>
         <div><span>STOP LOSS</span><strong class="text-bad">${fmtPrice(s.sl,s.digits)}</strong></div>
@@ -326,7 +329,7 @@
       </div>
     </div>`;
   }
-
+  
   window.copySignal = function (sym) {
     const s = state.symbols.find(x => x.symbol === sym);
     if (!s) return;
@@ -422,13 +425,38 @@
       document.getElementById('dashTopSignals').innerHTML = [...active].sort((a,b)=>b.conf-a.conf).slice(0,6).map(signalCardHtml).join('');
       drawEquity(); updateClock();
     }
-    if (PAGE === 'signals') {
+        if (PAGE === 'signals') {
       window.renderSignals = function () {
         const q = (document.getElementById('sigSearch').value||'').toUpperCase().trim();
         const cat = document.getElementById('sigCatFilter').value;
         const dir = document.getElementById('sigDirFilter').value;
         const tf = document.getElementById('sigTfFilter').value;
-        const list = state.symbols.filter(s => (!q||s.symbol.includes(q)) && (cat==='ALL'||s.cat===cat) && (dir==='ALL'||s.signal===dir) && (tf==='ALL'||s.tf===tf)).sort((a,b)=>b.conf-a.conf);
+        const stEl = document.getElementById('sigStatusFilter');
+        const st = stEl ? stEl.value : 'ALL';
+
+        const list = state.symbols.filter(s => {
+          const isOpen = getMarketStatus(s.cat).open;
+          return (!q||s.symbol.includes(q)) &&
+            (cat==='ALL'||s.cat===cat) &&
+            (dir==='ALL'||s.signal===dir) &&
+            (tf==='ALL'||s.tf===tf) &&
+            (st==='ALL'||(st==='OPEN'?isOpen:!isOpen));
+        }).sort((a,b)=>b.conf-a.conf);
+
+        const banner = document.getElementById('marketStatusBanner');
+        if (banner) {
+          const openCount = list.filter(s => getMarketStatus(s.cat).open).length;
+          const closedCount = list.length - openCount;
+          if (!list.length) {
+            banner.style.display = 'none';
+          } else {
+            banner.style.display = 'flex';
+            banner.innerHTML = closedCount > 0
+              ? `<span>⚠️ <strong>${closedCount} sinyal</strong> berasal dari pasar yang sedang <strong>TUTUP</strong> (${openCount} pasar buka saat ini).</span><span class="badge ${openCount>0?'buy':'sell'}">${openCount} BUKA · ${closedCount} TUTUP</span>`
+              : `<span>✅ Semua <strong>${openCount} sinyal</strong> yang tampil berada di pasar yang sedang <strong>BUKA</strong>.</span><span class="badge buy">SEMUA BUKA</span>`;
+          }
+        }
+
         document.getElementById('signalsGrid').innerHTML = list.length ? list.map(signalCardHtml).join('') : '<p class="muted">Tidak ada sinyal sesuai filter.</p>';
       };
       renderSignals();
