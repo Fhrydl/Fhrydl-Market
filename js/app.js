@@ -314,7 +314,7 @@
     const mktBadge = `<span class="badge ${mkt.open?'buy':'sell'}">${mkt.open?'PASAR BUKA':'PASAR TUTUP'}</span>`;
     return `<div class="signal-card ${cCls} ${mkt.open?'':'is-closed'}">
       <div class="signal-top"><div><div class="sym-name">${s.symbol}</div><div class="muted">${s.cat} · ${s.tf} · RSI ${s.rsi}</div></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px"><span class="badge ${bCls}">${s.signal}</span>${mktBadge}</div></div>
-      ${mkt.open?'':`<div class="market-closed-note">Pasar sedang tutup — ${mkt.note}. Gunakan hanya sebagai referensi.</div>`}
+      ${mkt.open?'':`<div class="market-closed-note">Pasar sedang tutup — ${mkt.note}.</div>`}
       <div class="price-grid">
         <div><span>ENTRY</span><strong>${fmtPrice(s.entry,s.digits)}</strong></div>
         <div><span>STOP LOSS</span><strong class="text-bad">${fmtPrice(s.sl,s.digits)}</strong></div>
