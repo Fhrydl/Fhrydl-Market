@@ -698,7 +698,9 @@
         const password = passEl ? passEl.value.trim() : '';
         const btn = document.getElementById('mt5SubmitBtn');
         if (!window.FHRYDL_LIVE) return;
-
+        const msgEl = document.getElementById('mt5StatusMsg');
+        if (msgEl) { msgEl.className = 'status hidden'; msgEl.textContent = ''; }
+        
         if (btn) btn.disabled = true;
         let pct = 5;
         setMt5Progress(pct, 'Mengirim kredensial ke server broker...', true);
