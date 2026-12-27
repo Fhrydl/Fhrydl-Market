@@ -421,14 +421,87 @@
       renderSymTabs(); renderSymbols();
     }
     if (PAGE === 'news') {
+      const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+      const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+
+      function formatNewsSchedule(n) {
+        const now = new Date();
+        const target = new Date(now);
+        if (n.date) {
+          target.setTime(new Date(n.date).getTime());
+        } else {
+          target.setDate(now.getDate() + (n.dayOffset || 0));
+          target.setHours(n.hour ?? 0, n.minute ?? 0, 0, 0);
+        }
+
+        const dayLabel = `${HARI[target.getDay()]}, ${target.getDate()} ${BULAN[target.getMonth()]}`;
+        const timeStr = n.time || `${String(target.getHours()).padStart(2, '0')}:${String(target.getMinutes()).padStart(2, '0')} WIB`;
+
+        const diffMs = target.getTime() - now.getTime();
+        const diffMin = Math.round(diffMs / 60000);
+        let countdown = '';
+        if (diffMin > 0) {
+          const d = Math.floor(diffMin / 1440);
+          const h = Math.floor((diffMin % 1440) / 60);
+          const m = diffMin % 60;
+          if (d > 0) countdown = `${d} hari ${h} jam lagi`;
+          else if (h > 0) countdown = `${h} jam ${m} mnt lagi`;
+          else countdown = `${m} mnt lagi`;
+        } else if (diffMin >= -15) {
+          countdown = 'Sedang rilis';
+        } else {
+          const ago = Math.abs(diffMin);
+          const h = Math.floor(ago / 60);
+          const m = ago % 60;
+          countdown = h > 0 ? `Lewat ${h} jam ${m} mnt` : `Lewat ${m} mnt`;
+        }
+
+        return { dayTime: `${dayLabel} · ${timeStr}`, countdown, isSoon: diffMin >= -15 && diffMin <= 180 };
+      }
+
       window.renderNews = function () {
         const imp = document.getElementById('newsImpactFilter').value;
         const cur = document.getElementById('newsCurFilter').value;
-        const list = state.news.filter(n=>(imp==='ALL'||n.impact===imp)&&(cur==='ALL'||n.cur===cur));
-        document.getElementById('newsBody').innerHTML = list.map(n=>`<tr><td class="num"><strong>${n.time}</strong></td><td><span class="badge cat">${n.cur}</span></td><td><span class="badge ${n.impact==='HIGH'?'high':n.impact==='MED'?'med':'low'}">${n.impact}</span></td><td><strong>${n.event}</strong></td><td class="num">${n.prev}</td><td class="num">${n.forecast}</td><td><strong>${n.pred}</strong></td><td class="num text-good">${n.acc}%</td><td>${n.pairs}</td><td><button type="button" class="sm ${n.alert?'amber':'secondary'}" onclick="toggleNewsAlert('${n.id}')">${n.alert?'ON':'OFF'}</button></td></tr>`).join('');
+        const list = state.news.filter(n => (imp === 'ALL' || n.impact === imp) && (cur === 'ALL' || n.cur === cur));
+        const tbody = document.getElementById('newsBody');
+
+        if (!list.length) {
+          tbody.innerHTML = '<tr><td colspan="11" class="muted">Tidak ada berita untuk filter ini.</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = list.map(n => {
+          const sch = formatNewsSchedule(n);
+          const act = n.action || 'WAIT';
+          const actClass = act === 'BUY' ? 'buy' : act === 'SELL' ? 'sell' : 'wait';
+          const actLabel = n.actionPair ? `${act} ${n.actionPair}` : act;
+          return `<tr>
+            <td class="num"><strong>${sch.dayTime}</strong></td>
+            <td class="${sch.isSoon ? 'text-warn' : 'muted'}"><strong>${sch.countdown}</strong></td>
+            <td><span class="badge cat">${n.cur}</span></td>
+            <td><span class="badge ${n.impact==='HIGH'?'high':n.impact==='MED'?'med':'low'}">${n.impact}</span></td>
+            <td><strong>${n.event}</strong></td>
+            <td><span class="badge ${actClass}">${actLabel}</span></td>
+            <td class="num">${n.prev}</td>
+            <td class="num">${n.forecast}</td>
+            <td class="num text-good">${n.acc}%</td>
+            <td>${n.source || 'Data Contoh (Lokal)'}</td>
+            <td><button type="button" class="sm ${n.alert?'amber':'secondary'}" onclick="toggleNewsAlert('${n.id}')">${n.alert?'ON':'OFF'}</button></td>
+          </tr>`;
+        }).join('');
       };
-      window.toggleNewsAlert = function (id) { const n = state.news.find(x=>x.id===id); if(n){ n.alert=!n.alert; renderNews(); showToast(`${n.event}: Alert ${n.alert?'ON':'OFF'}`,'news'); } };
+
+      window.toggleNewsAlert = function (id) {
+        const n = state.news.find(x => x.id === id);
+        if (n) {
+          n.alert = !n.alert;
+          renderNews();
+          showToast(`${n.event}: Alert ${n.alert ? 'ON' : 'OFF'}`, 'news');
+        }
+      };
+
       renderNews();
+      setInterval(renderNews, 60000);
     }
     if (PAGE === 'indicators') {
       const sel = document.getElementById('indSymbolSelect');
