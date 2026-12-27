@@ -243,11 +243,11 @@
     return null;
   }
 
-  async function connectMt5(login, server) {
+  async function connectMt5(login, server, password = '') {
     const res = await fetch('/api/mt5-connect', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ login, server })
+      body: JSON.stringify({ login, server, password })
     });
     const data = await res.json();
     if (!res.ok || !data.ok) {
@@ -327,6 +327,11 @@
     setFeedBadge('connecting');
     loadLiveQuotes();
     setInterval(loadLiveQuotes, 5000);
+    setInterval(() => {
+      if (state.account && state.account.connected && state.account.metaapi_account_id) {
+        refreshAccount();
+      }
+    }, 5000);
     startBinanceWS();
     initSupabaseRealtime();
   });

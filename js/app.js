@@ -511,10 +511,12 @@
         e.preventDefault();
         const login = document.getElementById('mt5Login').value.trim();
         const server = document.getElementById('mt5Server').value.trim();
+        const passEl = document.getElementById('mt5Investor');
+        const password = passEl ? passEl.value.trim() : '';
         if (!window.FHRYDL_LIVE) return;
         try {
-          const res = await window.FHRYDL_LIVE.connectMt5(login, server);
-          showToast(res.has_live_ea_data ? 'Akun MT5 asli terhubung real-time!' : 'Akun MT5 tertaut. Menunggu data EA Bridge.', 'ok');
+          const res = await window.FHRYDL_LIVE.connectMt5(login, server, password);
+          showToast(res.has_live_ea_data ? 'Akun MT5 asli terhubung real-time!' : 'Akun MT5 tertaut. Menunggu sinkronisasi data.', 'ok');
         } catch (err) {
           showToast(err.message || 'Gagal menautkan akun MT5', 'err');
         }
