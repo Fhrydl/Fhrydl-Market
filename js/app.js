@@ -424,6 +424,10 @@
       const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
       const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
+      function toWibDate(d) {
+        return new Date(d.getTime() + (d.getTimezoneOffset() + 420) * 60000);
+      }
+
       function formatNewsSchedule(n) {
         const now = new Date();
         const target = new Date(now);
@@ -434,8 +438,9 @@
           target.setHours(n.hour ?? 0, n.minute ?? 0, 0, 0);
         }
 
-        const dayLabel = `${HARI[target.getDay()]}, ${target.getDate()} ${BULAN[target.getMonth()]}`;
-        const timeStr = n.time || `${String(target.getHours()).padStart(2, '0')}:${String(target.getMinutes()).padStart(2, '0')} WIB`;
+        const wib = toWibDate(target);
+        const dayLabel = `${HARI[wib.getDay()]}, ${wib.getDate()} ${BULAN[wib.getMonth()]}`;
+        const timeStr = `${String(wib.getHours()).padStart(2, '0')}:${String(wib.getMinutes()).padStart(2, '0')} WIB`;
 
         const diffMs = target.getTime() - now.getTime();
         const diffMin = Math.round(diffMs / 60000);
@@ -451,20 +456,62 @@
           countdown = 'Sedang rilis';
         } else {
           const ago = Math.abs(diffMin);
-          const h = Math.floor(ago / 60);
+          const d = Math.floor(ago / 1440);
+          const h = Math.floor((ago % 1440) / 60);
           const m = ago % 60;
-          countdown = h > 0 ? `Lewat ${h} jam ${m} mnt` : `Lewat ${m} mnt`;
+          if (d > 0) countdown = `Lewat ${d} hari ${h} jam`;
+          else countdown = h > 0 ? `Lewat ${h} jam ${m} mnt` : `Lewat ${m} mnt`;
         }
 
-        return { dayTime: `${dayLabel} · ${timeStr}`, countdown, isSoon: diffMin >= -15 && diffMin <= 180 };
+        return {
+          dayTime: `${dayLabel} · ${timeStr}`,
+          countdown,
+          isSoon: diffMin >= -15 && diffMin <= 180,
+          isPast: diffMin < -15
+        };
+      }
+
+      async function loadLiveNews() {
+        const badge = document.getElementById('newsSourceBadge');
+        if (badge) {
+          badge.className = 'pill demo';
+          badge.textContent = 'Memuat Forex Factory...';
+        }
+        try {
+          const r = await fetch('/api/live-news', { cache: 'no-store' });
+          const data = await r.json();
+          if (data && data.ok && Array.isArray(data.items) && data.items.length) {
+            state.news = data.items;
+            if (badge) {
+              badge.className = 'pill live';
+              badge.innerHTML = `<span class="dot"></span>Sumber: ${data.source || 'Forex Factory (Live)'}`;
+            }
+            renderNews();
+            return;
+          }
+          throw new Error((data && data.error) || 'Data kosong');
+        } catch (err) {
+          if (badge) {
+            badge.className = 'pill err';
+            badge.textContent = 'Feed live sibuk — tampil data cadangan';
+          }
+          renderNews();
+        }
       }
 
       window.renderNews = function () {
         const imp = document.getElementById('newsImpactFilter').value;
         const cur = document.getElementById('newsCurFilter').value;
-        const list = state.news.filter(n => (imp === 'ALL' || n.impact === imp) && (cur === 'ALL' || n.cur === cur));
-        const tbody = document.getElementById('newsBody');
+        const list = state.news
+          .filter(n => (imp === 'ALL' || n.impact === imp) && (cur === 'ALL' || n.cur === cur))
+          .slice()
+          .sort((a, b) => {
+            const ta = a.date ? new Date(a.date).getTime() : 0;
+            const tb = b.date ? new Date(b.date).getTime() : 0;
+            return ta - tb;
+          });
 
+        const tbody = document.getElementById('newsBody');
         if (!list.length) {
           tbody.innerHTML = '<tr><td colspan="11" class="muted">Tidak ada berita untuk filter ini.</td></tr>';
           return;
@@ -475,7 +522,7 @@
           const act = n.action || 'WAIT';
           const actClass = act === 'BUY' ? 'buy' : act === 'SELL' ? 'sell' : 'wait';
           const actLabel = n.actionPair ? `${act} ${n.actionPair}` : act;
-          return `<tr>
+          return `<tr style="${sch.isPast ? 'opacity:0.6' : ''}">
             <td class="num"><strong>${sch.dayTime}</strong></td>
             <td class="${sch.isSoon ? 'text-warn' : 'muted'}"><strong>${sch.countdown}</strong></td>
             <td><span class="badge cat">${n.cur}</span></td>
@@ -485,7 +532,7 @@
             <td class="num">${n.prev}</td>
             <td class="num">${n.forecast}</td>
             <td class="num text-good">${n.acc}%</td>
-            <td>${n.source || 'Data Contoh (Lokal)'}</td>
+            <td>${n.source || 'Forex Factory'}</td>
             <td><button type="button" class="sm ${n.alert?'amber':'secondary'}" onclick="toggleNewsAlert('${n.id}')">${n.alert?'ON':'OFF'}</button></td>
           </tr>`;
         }).join('');
@@ -501,7 +548,9 @@
       };
 
       renderNews();
+      loadLiveNews();
       setInterval(renderNews, 60000);
+      setInterval(loadLiveNews, 15 * 60 * 1000);
     }
     if (PAGE === 'indicators') {
       const sel = document.getElementById('indSymbolSelect');
