@@ -1104,3 +1104,16 @@
   .legal-back {
     margin-bottom: 14px;
   }
+    .signal-card.is-closed {
+    opacity: 0.78;
+    border-style: dashed;
+  }
+  .market-closed-note {
+    font-size: 0.68rem;
+    font-weight: 700;
+    color: var(--danger);
+    background: var(--danger-bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 8px;
+  }
