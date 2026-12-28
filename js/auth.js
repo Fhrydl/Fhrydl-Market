@@ -35,42 +35,54 @@
     return null;
   }
 
+  function goLogin(reason) {
+    const params = reason ? { auth: reason } : null;
+    if (typeof window.navigateTo === 'function') {
+      window.navigateTo('login', params);
+    } else {
+      window.location.replace(reason ? `index.html#login?auth=${reason}` : 'index.html#login');
+    }
+  }
+
   window.FHRYDL_AUTH = {
     sb: sbClient,
     setAuthCookie,
     clearAuthCookie,
-    async requireAuth() {
-      // Lapis kedua di client-side (lapis pertama berjalan di Vercel middleware.js)
+    async requireAuth(silentRedirect = false) {
       if (!sbClient) {
         clearAuthCookie();
-        window.location.replace('index.html?auth=required');
+        if (!silentRedirect) goLogin('required');
         return null;
       }
       try {
         const session = await syncCookieFromSession();
         if (!session) {
-          window.location.replace('index.html?auth=required');
+          if (!silentRedirect) goLogin('required');
           return null;
         }
         const { data, error } = await sbClient.auth.getUser(session.access_token);
         if (error || !data || !data.user) {
           clearAuthCookie();
           await sbClient.auth.signOut().catch(() => {});
-          window.location.replace('index.html?auth=expired');
+          if (!silentRedirect) goLogin('expired');
           return null;
         }
         document.documentElement.style.visibility = 'visible';
         return data.user;
       } catch (e) {
         clearAuthCookie();
-        window.location.replace('index.html?auth=required');
+        if (!silentRedirect) goLogin('required');
         return null;
       }
     },
     async redirectIfLoggedIn() {
       const session = await syncCookieFromSession();
       if (session) {
-        window.location.replace('dashboard.html');
+        if (typeof window.navigateTo === 'function') {
+          window.navigateTo('dashboard');
+        } else {
+          window.location.replace('index.html#dashboard');
+        }
       }
     },
     async logout() {
@@ -78,7 +90,7 @@
       if (sbClient) {
         try { await sbClient.auth.signOut(); } catch (e) {}
       }
-      window.location.replace('index.html');
+      goLogin();
     }
   };
 })();

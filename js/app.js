@@ -1,6 +1,58 @@
 // FHRYDL MARKET — Shared UI & Page Controllers
 (function () {
-  const PAGE = document.body.dataset.page || '';
+  let PAGE = document.body.dataset.page || 'login';
+  let LAST_APP_PAGE = 'login';
+  let ROUTE_PARAMS = new URLSearchParams();
+  let newsRenderTimer = null;
+  let newsLoadTimer = null;
+  let mt5ListenerBound = false;
+  let calcMt5ListenerBound = false;
+
+  const PAGE_META = {
+    login: { title: 'Login — FHRYDL MARKET', heading: 'Login', view: 'login', protected: false },
+    dashboard: { title: 'Dashboard — FHRYDL MARKET', heading: 'Dashboard', view: 'app', protected: true },
+    signals: { title: 'Sinyal Live — FHRYDL MARKET', heading: 'Sinyal Live', view: 'app', protected: true },
+    symbols: { title: 'Simbol MT5 — FHRYDL MARKET', heading: 'Simbol MT5', view: 'app', protected: true },
+    news: { title: 'News — FHRYDL MARKET', heading: 'News', view: 'app', protected: true },
+    indicators: { title: 'Indikator MTF — FHRYDL MARKET', heading: 'Indikator MTF', view: 'app', protected: true },
+    mt5: { title: 'Tautkan Akun MT5 — FHRYDL MARKET', heading: 'Tautkan Akun MT5', view: 'app', protected: true },
+    history: { title: 'Riwayat & Stats — FHRYDL MARKET', heading: 'Riwayat & Stats', view: 'app', protected: true },
+    calculator: { title: 'Kalkulator Lot — FHRYDL MARKET', heading: 'Kalkulator Lot', view: 'app', protected: true },
+    settings: { title: 'Pengaturan — FHRYDL MARKET', heading: 'Pengaturan', view: 'app', protected: true },
+    terms: { title: 'Syarat dan Ketentuan — FHRYDL MARKET', heading: 'Syarat dan Ketentuan', view: 'legal', protected: false },
+    agreement: { title: 'Persetujuan Pengguna — FHRYDL MARKET', heading: 'Persetujuan Pengguna', view: 'legal', protected: false },
+    privacy: { title: 'Kebijakan Privasi — FHRYDL MARKET', heading: 'Kebijakan Privasi', view: 'legal', protected: false },
+    faq: { title: 'FAQ — FHRYDL MARKET', heading: 'FAQ', view: 'legal', protected: false }
+  };
+
+  function parseRouteFromLocation() {
+    let rawHash = (window.location.hash || '').replace(/^#/, '');
+    let pagePart = rawHash;
+    let queryPart = '';
+    const qIdx = rawHash.indexOf('?');
+    if (qIdx !== -1) {
+      pagePart = rawHash.slice(0, qIdx);
+      queryPart = rawHash.slice(qIdx + 1);
+    }
+    const clean = pagePart.replace(/^\/+/, '').replace(/\.html$/i, '').toLowerCase();
+    const params = new URLSearchParams(queryPart || window.location.search.replace(/^\?/, ''));
+    // Support legacy pathname like /dashboard or /dashboard.html
+    let finalPage = PAGE_META[clean] ? clean : '';
+    if (!finalPage) {
+      const pathClean = (window.location.pathname || '').replace(/^\/+/, '').replace(/\.html$/i, '').toLowerCase();
+      if (pathClean && pathClean !== 'index' && PAGE_META[pathClean]) {
+        finalPage = pathClean;
+      } else {
+        finalPage = 'login';
+      }
+    }
+    return { page: finalPage, params };
+  }
+
+  function buildHashUrl(page, params) {
+    const qs = params ? new URLSearchParams(params).toString() : '';
+    return '#' + page + (qs ? '?' + qs : '');
+  }
   const TIMEFRAMES = ['M15','H1','H4','D1'];
   const SYM_CATS = ['ALL','Major','Minor','Exotic','Metals','Energy','Indices','Crypto','Stocks'];
 
@@ -154,10 +206,10 @@
     return `
       <footer class="page-footer">
         <div class="footer-legal-links">
-          <a class="footer-link" href="terms.html">Syarat dan Ketentuan</a>
-          <a class="footer-link" href="agreement.html">Persetujuan Pengguna</a>
-          <a class="footer-link" href="privacy.html">Kebijakan Privasi</a>
-          <a class="footer-link" href="faq.html">FAQ</a>
+          <a class="footer-link" href="#terms" onclick="return navigateTo('terms', null, event)">Syarat dan Ketentuan</a>
+          <a class="footer-link" href="#agreement" onclick="return navigateTo('agreement', null, event)">Persetujuan Pengguna</a>
+          <a class="footer-link" href="#privacy" onclick="return navigateTo('privacy', null, event)">Kebijakan Privasi</a>
+          <a class="footer-link" href="#faq" onclick="return navigateTo('faq', null, event)">FAQ</a>
         </div>
         <p class="footer-copy">© 2026 Fahriyadhil Uhya. Hak cipta dilindungi.</p>
         <p class="info-sent"><small>Created by Fhrydl · FHRYDLMARKET.VERCEL.APP</small></p>
@@ -183,20 +235,15 @@
           <span>Donasi</span>
         </button>
       </footer>
-      <div class="modal-backdrop hidden" id="donateModal" role="dialog" aria-modal="true" onclick="if(event.target===this)closeModal('donateModal')">
-        <div class="modal-card sm">
-          <button type="button" class="modal-close" onclick="closeModal('donateModal')" aria-label="Tutup">&times;</button>
-          <h3>Donasi</h3>
-          <p class="muted" style="margin:6px 0 8px;font-weight:600">seikhlasnya hehe</p>
-          <div class="donate-img-wrap"><img src="https://i.ibb.co.com/ch7P2rJL/IMG-9970.jpg" alt="QR Donasi Fhrydl" loading="lazy"></div>
-        </div>
-      </div>
-    `;
+      `;
   }
 
   function injectFooter() {
-    const slot = document.getElementById('footerSlot');
-    if (slot) slot.innerHTML = footerHtml();
+    document.querySelectorAll('.footer-slot').forEach(slot => {
+      slot.innerHTML = footerHtml();
+    });
+    const singleSlot = document.getElementById('footerSlot');
+    if (singleSlot) singleSlot.innerHTML = footerHtml();
   }
 
   function injectShell() {
@@ -205,7 +252,7 @@
     const activeCount = state.symbols.filter(s => s.signal !== 'WAIT').length;
     const highNews = state.news.filter(n => n.impact === 'HIGH').length;
     const item = (href, key, icon, label, badge) =>
-      `<a class="nav-item ${PAGE === key ? 'active' : ''}" href="${href}" style="text-decoration:none"><span class="nav-icon"><i data-lucide="${icon}"></i></span><span>${label}</span>${badge ? `<span class="nav-badge">${badge}</span>` : ''}</a>`;
+      `<a class="nav-item ${PAGE === key ? 'active' : ''}" data-nav="${key}" href="#${key}" onclick="return navigateTo('${key}', null, event)" style="text-decoration:none"><span class="nav-icon"><i data-lucide="${icon}"></i></span><span>${label}</span>${badge ? `<span class="nav-badge">${badge}</span>` : ''}</a>`;
 
     shellSlot.innerHTML = `
       <aside class="sidebar" id="sidebar" aria-label="Menu navigasi">
@@ -220,25 +267,25 @@
           <div>
             <div class="nav-group-label">Utama</div>
             <div class="nav-list">
-              ${item('dashboard.html','dashboard','layout-dashboard','Dashboard')}
-              ${item('signals.html','signals','zap','Sinyal Live',activeCount)}
-              ${item('symbols.html','symbols','globe','Simbol MT5',state.symbols.length)}
-              ${item('news.html','news','newspaper','News & Prediksi',highNews)}
+              ${item('#dashboard','dashboard','layout-dashboard','Dashboard')}
+              ${item('#signals','signals','zap','Sinyal Live',activeCount)}
+              ${item('#symbols','symbols','globe','Simbol MT5',state.symbols.length)}
+              ${item('#news','news','newspaper','News & Prediksi',highNews)}
             </div>
           </div>
           <div>
             <div class="nav-group-label">Analisa & Bridge</div>
             <div class="nav-list">
-              ${item('indicators.html','indicators','trending-up','Indikator MTF')}
-              ${item('mt5.html','mt5','link-2','Akun MT5')}
-              ${item('history.html','history','history','Riwayat & Stats')}
-              ${item('calculator.html','calculator','calculator','Kalkulator Lot')}
+              ${item('#indicators','indicators','trending-up','Indikator MTF')}
+              ${item('#mt5','mt5','link-2','Akun MT5')}
+              ${item('#history','history','history','Riwayat & Stats')}
+              ${item('#calculator','calculator','calculator','Kalkulator Lot')}
             </div>
           </div>
           <div>
             <div class="nav-group-label">Akun</div>
             <div class="nav-list">
-              ${item('settings.html','settings','settings','Pengaturan')}
+              ${item('#settings','settings','settings','Pengaturan')}
               <button type="button" class="nav-item" onclick="window.FHRYDL_AUTH.logout()"><span class="nav-icon"><i data-lucide="log-out"></i></span><span>Logout</span></button>
             </div>
           </div>
@@ -253,7 +300,7 @@
     if (!el) return;
     const html = state.symbols.slice(0, 14).map(s => {
       const cls = s.change >= 0 ? 'tick-up' : 'tick-dn';
-      return `<span class="tick-item" onclick="window.location.href='indicators.html?sym=${s.symbol}'">${s.symbol} <strong>${fmtPrice(s.price, s.digits)}</strong> <span class="${cls}">${s.change >= 0 ? '+' : ''}${s.change.toFixed(2)}%</span></span>`;
+      return `<span class="tick-item" onclick="navigateTo('indicators',{sym:'${s.symbol}'})">${s.symbol} <strong>${fmtPrice(s.price, s.digits)}</strong> <span class="${cls}">${s.change >= 0 ? '+' : ''}${s.change.toFixed(2)}%</span></span>`;
     }).join('');
     el.innerHTML = html + html;
   }
@@ -323,9 +370,9 @@
       </div>
       <div><div style="display:flex;justify-content:space-between;font-size:0.68rem;font-weight:700;margin-bottom:4px"><span>Skor Indikator</span><span>${s.conf}%</span></div><div class="conf-bar"><div class="conf-fill ${fCls}" style="width:${s.conf}%"></div></div></div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
-        <a class="btn sm" href="indicators.html?sym=${s.symbol}">Chart</a>
+        <a class="btn sm" href="#indicators?sym=${s.symbol}" onclick="return navigateTo('indicators',{sym:'${s.symbol}'},event)">Chart</a>
         <button type="button" class="sm secondary" onclick="copySignal('${s.symbol}')">Salin</button>
-        <a class="btn sm amber" href="calculator.html?sym=${s.symbol}&sl=${s.slPips}">Lot</a>
+        <a class="btn sm amber" href="#calculator?sym=${s.symbol}&sl=${s.slPips}" onclick="return navigateTo('calculator',{sym:'${s.symbol}',sl:'${s.slPips}'},event)">Lot</a>
       </div>
     </div>`;
   }
@@ -419,7 +466,7 @@
         }
       };
       updateDashMt5(state.mt5);
-      window.addEventListener('fhrydl:mt5-update', e => updateDashMt5(e.detail));
+      if (!mt5ListenerBound) { mt5ListenerBound = true; window.addEventListener('fhrydl:mt5-update', e => updateDashMt5(e.detail)); }
       const n0 = state.news[0];
       document.getElementById('dashNextNews').textContent = `${n0.time} · ${n0.cur} ${n0.event} (${n0.pred})`;
       document.getElementById('dashTopSignals').innerHTML = [...active].sort((a,b)=>b.conf-a.conf).slice(0,6).map(signalCardHtml).join('');
@@ -464,7 +511,7 @@
         document.getElementById('symFilteredCount').textContent = list.length;
                 document.getElementById('symbolsBody').innerHTML = list.map(s => {
           const mkt = getMarketStatus(s.cat);
-          return `<tr><td><strong>${s.symbol}</strong></td><td><span class="badge cat">${s.cat}</span></td><td><span class="badge ${mkt.open?'buy':'sell'}">${mkt.label}</span></td><td class="num">${fmtPrice(s.price,s.digits)} / ${fmtPrice(s.price+s.spread*s.pip,s.digits)}</td><td class="num">${s.spread.toFixed(1)}</td><td class="num ${s.change>=0?'text-good':'text-bad'}">${s.change>=0?'+':''}${s.change.toFixed(2)}%</td><td class="num">${s.rsi}</td><td>${s.emaTrend}</td><td><span class="badge ${s.signal==='BUY'?'buy':s.signal==='SELL'?'sell':'wait'}">${s.signal}</span></td><td class="num"><strong>${s.conf}%</strong></td><td><a class="btn sm" href="indicators.html?sym=${s.symbol}">Chart</a></td></tr>`;
+          return `<tr><td><strong>${s.symbol}</strong></td><td><span class="badge cat">${s.cat}</span></td><td><span class="badge ${mkt.open?'buy':'sell'}">${mkt.label}</span></td><td class="num">${fmtPrice(s.price,s.digits)} / ${fmtPrice(s.price+s.spread*s.pip,s.digits)}</td><td class="num">${s.spread.toFixed(1)}</td><td class="num ${s.change>=0?'text-good':'text-bad'}">${s.change>=0?'+':''}${s.change.toFixed(2)}%</td><td class="num">${s.rsi}</td><td>${s.emaTrend}</td><td><span class="badge ${s.signal==='BUY'?'buy':s.signal==='SELL'?'sell':'wait'}">${s.signal}</span></td><td class="num"><strong>${s.conf}%</strong></td><td><a class="btn sm" href="#indicators?sym=${s.symbol}" onclick="return navigateTo('indicators',{sym:'${s.symbol}'},event)">Chart</a></td></tr>`;
              }).join('');
       };
       renderSymTabs(); renderSymbols();
@@ -598,13 +645,15 @@
 
       renderNews();
       loadLiveNews();
-      setInterval(renderNews, 60000);
-      setInterval(loadLiveNews, 15 * 60 * 1000);
+      if (newsRenderTimer) clearInterval(newsRenderTimer);
+      if (newsLoadTimer) clearInterval(newsLoadTimer);
+      newsRenderTimer = setInterval(() => { if (PAGE === 'news') renderNews(); }, 60000);
+      newsLoadTimer = setInterval(() => { if (PAGE === 'news') loadLiveNews(); }, 15 * 60 * 1000);
     }
     if (PAGE === 'indicators') {
       const sel = document.getElementById('indSymbolSelect');
       sel.innerHTML = state.symbols.map(s=>`<option value="${s.symbol}">${s.symbol} (${s.cat})</option>`).join('');
-      const qSym = new URLSearchParams(window.location.search).get('sym');
+      const qSym = ROUTE_PARAMS.get('sym');
       sel.value = (qSym && state.symbols.some(s=>s.symbol===qSym)) ? qSym : 'XAUUSD';
 
       function drawRealCandles(s, candles) {
@@ -778,7 +827,7 @@
     if (PAGE === 'calculator') {
       const sel = document.getElementById('calcSymbol');
       sel.innerHTML = state.symbols.map(s=>`<option value="${s.symbol}">${s.symbol} (${s.cat})</option>`).join('');
-      const params = new URLSearchParams(window.location.search);
+      const params = ROUTE_PARAMS;
       if (params.get('sym')) sel.value = params.get('sym');
       if (params.get('sl')) document.getElementById('calcSlPips').value = params.get('sl');
       window.runLotCalc = function () {
@@ -795,16 +844,19 @@
         document.getElementById('resPipVal').textContent = '$'+pipVal.toFixed(2);
       };
       runLotCalc();
-      window.addEventListener('fhrydl:mt5-update', e => {
-        const acc = e.detail;
-        if (acc && Number(acc.balance) > 0) {
-          const balInput = document.getElementById('calcBalance');
-          if (balInput) {
-            balInput.value = Number(acc.balance).toFixed(2);
-            runLotCalc();
+      if (!calcMt5ListenerBound) {
+        calcMt5ListenerBound = true;
+        window.addEventListener('fhrydl:mt5-update', e => {
+          const acc = e.detail;
+          if (acc && Number(acc.balance) > 0) {
+            const balInput = document.getElementById('calcBalance');
+            if (balInput) {
+              balInput.value = Number(acc.balance).toFixed(2);
+              if (window.runLotCalc) runLotCalc();
+            }
           }
-        }
-      });
+        });
+      }
     }
     if (PAGE === 'settings') {
       window.savePrefs = function () {
@@ -843,6 +895,90 @@
     state.mt5 = e.detail || null;
   });
 
+  async function showRoute(targetPage, paramsObj, updateHash = true) {
+    const meta = PAGE_META[targetPage] || PAGE_META.login;
+    const params = paramsObj instanceof URLSearchParams ? paramsObj : new URLSearchParams(paramsObj || {});
+
+    if (meta.protected && window.FHRYDL_AUTH) {
+      const user = await window.FHRYDL_AUTH.requireAuth(true);
+      if (!user) {
+        return showRoute('login', { auth: 'required' }, true);
+      }
+    }
+
+    if (targetPage === 'login' && window.FHRYDL_AUTH && !params.get('auth')) {
+      const hasSession = await window.FHRYDL_AUTH.sb?.auth.getSession().then(r => Boolean(r?.data?.session)).catch(() => false);
+      if (hasSession) {
+        return showRoute('dashboard', null, true);
+      }
+    }
+
+    if (PAGE && PAGE_META[PAGE] && PAGE_META[PAGE].view === 'app') {
+      LAST_APP_PAGE = PAGE;
+    } else if (PAGE === 'login') {
+      LAST_APP_PAGE = 'login';
+    }
+
+    PAGE = targetPage;
+    ROUTE_PARAMS = params;
+    document.body.dataset.page = PAGE;
+    document.title = meta.title;
+
+    if (updateHash) {
+      const nextHash = buildHashUrl(PAGE, params);
+      if (window.location.hash !== nextHash) {
+        window.history.pushState(null, '', nextHash);
+      }
+    }
+
+    const vLogin = document.getElementById('view-login');
+    const vApp = document.getElementById('view-app');
+    const vLegal = document.getElementById('view-legal');
+    if (vLogin) vLogin.classList.toggle('hidden', meta.view !== 'login');
+    if (vApp) vApp.classList.toggle('hidden', meta.view !== 'app');
+    if (vLegal) vLegal.classList.toggle('hidden', meta.view !== 'legal');
+
+    document.querySelectorAll('.page-view').forEach(sec => {
+      sec.classList.toggle('hidden', sec.dataset.route !== PAGE);
+    });
+
+    const topTitle = document.getElementById('topbarTitle');
+    if (topTitle && meta.view === 'app') topTitle.textContent = meta.heading;
+
+    document.querySelectorAll('.sidebar-nav .nav-item[data-nav]').forEach(el => {
+      el.classList.toggle('active', el.dataset.nav === PAGE);
+    });
+
+    if (typeof window.toggleSidebar === 'function') window.toggleSidebar(false);
+
+    if (targetPage === 'login' && window.updateAuthNotice) {
+      window.updateAuthNotice(params.get('auth'));
+    }
+
+    initPage();
+    refreshIcons();
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }
+
+  window.navigateTo = function (page, params, ev) {
+    if (ev) ev.preventDefault();
+    const clean = String(page || 'login').replace(/^#/, '').replace(/\.html$/i, '');
+    showRoute(clean, params || null, true);
+    return false;
+  };
+
+  window.goBackFromLegal = function (ev) {
+    if (ev) ev.preventDefault();
+    const back = (LAST_APP_PAGE && PAGE_META[LAST_APP_PAGE]) ? LAST_APP_PAGE : 'login';
+    showRoute(back, null, true);
+    return false;
+  };
+
+  window.addEventListener('hashchange', () => {
+    const r = parseRouteFromLocation();
+    showRoute(r.page, r.params, false);
+  });
+
   document.addEventListener('DOMContentLoaded', () => {
     if (window.FHRYDL_LIVE && window.FHRYDL_LIVE.state) {
       window.FHRYDL_LIVE.state.quotes.forEach(applyLiveQuote);
@@ -853,8 +989,8 @@
     renderTicker();
     updateClock();
     setInterval(updateClock, 30000);
-    initPage();
-    refreshIcons();
+    const initial = parseRouteFromLocation();
+    showRoute(initial.page, initial.params, false);
     window.addEventListener('resize', () => {
       if (PAGE === 'dashboard') drawEquity();
       if (PAGE === 'indicators' && window.renderIndicatorsLiveTick) window.renderIndicatorsLiveTick();
