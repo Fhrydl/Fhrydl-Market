@@ -144,13 +144,7 @@ const symName = (window.FHRYDL_LIVE && window.FHRYDL_LIVE.normalizeSymbol)
     uiRefreshTimer = setTimeout(() => {
       uiRefreshTimer = null;
       renderTicker();
-      if (PAGE === 'dashboard') {
-        const active = state.symbols.filter(s => s.signal !== 'WAIT');
-        const grid = document.getElementById('dashTopSignals');
-        if (grid) grid.innerHTML = [...active].sort((a, b) => b.conf - a.conf).slice(0, 6).map(signalCardHtml).join('');
-      } else if (PAGE === 'signals' && window.renderSignals) {
-        window.renderSignals();
-      } else if (PAGE === 'symbols' && window.renderSymbols) {
+      if (PAGE === 'symbols' && window.renderSymbols) {
         window.renderSymbols();
       } else if (PAGE === 'indicators' && window.renderIndicatorsLiveTick) {
         window.renderIndicatorsLiveTick();
@@ -469,48 +463,75 @@ const symName = (window.FHRYDL_LIVE && window.FHRYDL_LIVE.normalizeSymbol)
     ctx.strokeStyle='#1e1e1e'; ctx.lineWidth=2.5; ctx.stroke();
   }
 
-  function drawCandles(s) {
-    const canvas = document.getElementById('indCandleCanvas');
-    if (!canvas || !s) return;
-    const rect = canvas.parentElement.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
-    const w = Math.max(280, rect.width), h = Math.max(220, rect.height);
-    canvas.width = w*dpr; canvas.height = h*dpr;
-    const ctx = canvas.getContext('2d'); ctx.scale(dpr, dpr);
-    const count = 34, bars = [];
-    let cur = s.price - (s.signal==='BUY'?12:-12)*s.pip;
-    for (let i=0;i<count;i++){
-      const move = (Math.sin(i*1.7+s.rsi)*1.8 + (s.signal==='BUY'?0.45:-0.45))*s.pip;
-      const open = cur, close = i===count-1 ? s.price : open+move;
-      bars.push({ open, close, high: Math.max(open,close)+Math.abs(Math.sin(i*2.3))*2*s.pip, low: Math.min(open,close)-Math.abs(Math.cos(i*1.9))*2*s.pip });
-      cur = close;
-    }
-    let minP = Math.min(...bars.map(b=>b.low), s.sl, s.tp1);
-    let maxP = Math.max(...bars.map(b=>b.high), s.sl, s.tp1);
-    const padP = (maxP-minP)*0.08 || s.pip*5; minP -= padP; maxP += padP;
-    const pad = { l:12, r:64, t:16, b:18 }, pw = w-pad.l-pad.r, ph = h-pad.t-pad.b;
-    const yOf = p => pad.t + ph*(1-(p-minP)/(maxP-minP));
-    const step = pw/count, cw = Math.max(4, step*0.58);
-    bars.forEach((b,i)=>{
-      const x = pad.l+i*step+step/2, up = b.close>=b.open;
-      ctx.strokeStyle = ctx.fillStyle = up ? '#1b873f' : '#e53935'; ctx.lineWidth = 1.4;
-      ctx.beginPath(); ctx.moveTo(x, yOf(b.high)); ctx.lineTo(x, yOf(b.low)); ctx.stroke();
-      const yt = yOf(Math.max(b.open,b.close)), yb = yOf(Math.min(b.open,b.close));
-      ctx.fillRect(x-cw/2, yt, cw, Math.max(2, yb-yt));
-    });
-    const hline = (p, c, lbl) => {
-      const y = yOf(p); ctx.save(); ctx.setLineDash([4,4]); ctx.strokeStyle=c; ctx.lineWidth=1.4;
-      ctx.beginPath(); ctx.moveTo(pad.l,y); ctx.lineTo(w-pad.r,y); ctx.stroke(); ctx.restore();
-      ctx.fillStyle=c; ctx.font='700 9px "IBM Plex Mono",monospace'; ctx.fillText(lbl, pad.l+4, y-4);
-    };
-    hline(s.tp1,'#1b873f','TP1'); hline(s.sl,'#e53935','SL');
-  }
-
   function initPage() {
+    const TV_SIGNAL_PAIRS = [
+      { symbol: 'EURUSD', cat: 'Major', label: 'EUR/USD' },
+      { symbol: 'GBPUSD', cat: 'Major', label: 'GBP/USD' },
+      { symbol: 'USDJPY', cat: 'Major', label: 'USD/JPY' },
+      { symbol: 'AUDUSD', cat: 'Major', label: 'AUD/USD' },
+      { symbol: 'XAUUSD', cat: 'Metals', label: 'XAU/USD (Gold)' },
+      { symbol: 'XAGUSD', cat: 'Metals', label: 'XAG/USD (Silver)' },
+      { symbol: 'USOIL',  cat: 'Energy', label: 'USOIL (WTI)' },
+      { symbol: 'UKOIL',  cat: 'Energy', label: 'UKOIL (Brent)' },
+      { symbol: 'US30',   cat: 'Indices', label: 'US30 (Dow Jones)' },
+      { symbol: 'NAS100', cat: 'Indices', label: 'NAS100' },
+      { symbol: 'SPX500', cat: 'Indices', label: 'SPX500' },
+      { symbol: 'BTCUSD', cat: 'Crypto', label: 'BTC/USDT' },
+      { symbol: 'ETHUSD', cat: 'Crypto', label: 'ETH/USDT' },
+      { symbol: 'SOLUSD', cat: 'Crypto', label: 'SOL/USDT' },
+      { symbol: 'AAPL',   cat: 'Stocks', label: 'AAPL (Apple)' },
+      { symbol: 'NVDA',   cat: 'Stocks', label: 'NVDA (NVIDIA)' }
+    ];
+
+    function tvIntervalFromTf(tf) {
+      const m = { M1: '1m', M5: '5m', M15: '15m', M30: '30m', H1: '1h', H4: '4h', D1: '1D', W1: '1W' };
+      return m[String(tf || '').toUpperCase()] || '1h';
+    }
+
+    function renderTVSignalGrid(gridEl, pairs, interval) {
+      if (!gridEl) return;
+      gridEl.innerHTML = '';
+      if (!pairs.length) {
+        gridEl.innerHTML = '<p class="muted">Tidak ada simbol sesuai filter.</p>';
+        return;
+      }
+      pairs.forEach(item => {
+        const tvSym = toTradingViewSymbol(item);
+        const card = document.createElement('div');
+        card.className = 'signal-card';
+        card.style.padding = '12px';
+
+        const head = document.createElement('div');
+        head.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;';
+        head.innerHTML = `<div><strong class="sym-name">${item.label || item.symbol}</strong> <span class="badge cat">${item.cat}</span></div><a class="btn sm" href="#indicators?sym=${item.symbol}" onclick="return navigateTo('indicators',{sym:'${item.symbol}'},event)">Chart</a>`;
+
+        const widgetWrap = document.createElement('div');
+        widgetWrap.style.cssText = 'width:100%;height:330px;';
+        mountTVWidget(
+          widgetWrap,
+          'https://s3.tradingview.com/external-embedding/embed-widget-technical-analysis.js',
+          {
+            interval: interval || '1h',
+            width: '100%',
+            isTransparent: true,
+            height: 320,
+            symbol: tvSym,
+            showIntervalTabs: true,
+            displayMode: 'single',
+            locale: 'id',
+            colorTheme: 'light'
+          }
+        );
+
+        card.appendChild(head);
+        card.appendChild(widgetWrap);
+        gridEl.appendChild(card);
+      });
+    }
+
     if (PAGE === 'dashboard') {
-      const active = state.symbols.filter(s=>s.signal!=='WAIT');
-      document.getElementById('kpiActiveSignals').textContent = active.length;
-      document.getElementById('kpiBuySellSub').textContent = `${active.filter(s=>s.signal==='BUY').length} BUY · ${active.filter(s=>s.signal==='SELL').length} SELL`;
+      document.getElementById('kpiActiveSignals').textContent = 'LIVE';
+      document.getElementById('kpiBuySellSub').textContent = 'Sinyal TradingView Realtime';
       document.getElementById('kpiHighImpact').textContent = `${state.news.filter(n=>n.impact==='HIGH').length} High Impact`;
       document.getElementById('kpiSymbols').textContent = state.symbols.length;
       const updateDashMt5 = (acc) => {
@@ -526,31 +547,33 @@ const symName = (window.FHRYDL_LIVE && window.FHRYDL_LIVE.normalizeSymbol)
       updateDashMt5(state.mt5);
       if (!mt5ListenerBound) { mt5ListenerBound = true; window.addEventListener('fhrydl:mt5-update', e => updateDashMt5(e.detail)); }
       const n0 = state.news[0];
-      document.getElementById('dashNextNews').textContent = `${n0.time} · ${n0.cur} ${n0.event} (${n0.pred})`;
-      document.getElementById('dashTopSignals').innerHTML = [...active].sort((a,b)=>b.conf-a.conf).slice(0,6).map(signalCardHtml).join('');
+      const newsEl = document.getElementById('dashNextNews');
+      if (newsEl && n0) newsEl.textContent = `${n0.time} · ${n0.cur} ${n0.event} (${n0.pred})`;
+
+      const dashGrid = document.getElementById('dashTopSignals');
+      if (dashGrid && dashGrid.dataset.tvMounted !== '1') {
+        dashGrid.dataset.tvMounted = '1';
+        renderTVSignalGrid(dashGrid, TV_SIGNAL_PAIRS.slice(0, 6), '1h');
+      }
       drawEquity(); updateClock();
     }
-        if (PAGE === 'signals') {
+    if (PAGE === 'signals') {
       window.renderSignals = function () {
-        const q = (document.getElementById('sigSearch').value||'').toUpperCase().trim();
+        const q = (document.getElementById('sigSearch').value || '').toUpperCase().trim();
         const cat = document.getElementById('sigCatFilter').value;
-        const dir = document.getElementById('sigDirFilter').value;
         const tf = document.getElementById('sigTfFilter').value;
         const stEl = document.getElementById('sigStatusFilter');
         const st = stEl ? stEl.value : 'ALL';
+        const interval = tf === 'ALL' ? '1h' : tvIntervalFromTf(tf);
 
-        const list = state.symbols.filter(s => {
-          const isOpen = getMarketStatus(s.cat).open;
-          return (!q||s.symbol.includes(q)) &&
-            (cat==='ALL'||s.cat===cat) &&
-            (dir==='ALL'||s.signal===dir) &&
-            (tf==='ALL'||s.tf===tf) &&
-            (st==='ALL'||(st==='OPEN'?isOpen:!isOpen));
-        }).sort((a,b)=>b.conf-a.conf);
+        const list = TV_SIGNAL_PAIRS.filter(item => {
+          const isOpen = getMarketStatus(item.cat).open;
+          return (!q || item.symbol.includes(q) || item.label.toUpperCase().includes(q)) &&
+            (cat === 'ALL' || item.cat === cat) &&
+            (st === 'ALL' || (st === 'OPEN' ? isOpen : !isOpen));
+        });
 
-        
-
-        document.getElementById('signalsGrid').innerHTML = list.length ? list.map(signalCardHtml).join('') : '<p class="muted">Tidak ada sinyal sesuai filter.</p>';
+        renderTVSignalGrid(document.getElementById('signalsGrid'), list, interval);
       };
       renderSignals();
     }
