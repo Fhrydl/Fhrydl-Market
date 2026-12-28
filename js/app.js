@@ -7,6 +7,7 @@
   let newsLoadTimer = null;
   let mt5ListenerBound = false;
   let calcMt5ListenerBound = false;
+  let histListenerBound = false;
 
   const PAGE_META = {
     login: { title: 'Login — FHRYDL MARKET', heading: 'Login', view: 'login', protected: false },
@@ -107,9 +108,9 @@
 
   function applyLiveQuote(q) {
     if (!q || !q.symbol || q.bid == null) return;
-    const symName = String(q.symbol).toUpperCase();
-    const s = state.symbols.find(x => x.symbol === symName);
-    if (!s) return;
+   const symName = (window.FHRYDL_LIVE && window.FHRYDL_LIVE.normalizeSymbol)
+      ? window.FHRYDL_LIVE.normalizeSymbol(q.symbol)
+      : String(q.symbol).toUpperCase().replace(/(\.[A-Za-z0-9]{1,8}|_[A-Za-z0-9]{1,6}|-[A-Za-z0-9]{1,6}|\+)$/, '');
 
     const price = Number(q.bid);
     if (!Number.isFinite(price) || price <= 0) return;
@@ -811,18 +812,43 @@
       };
       if (window.FHRYDL_LIVE) window.FHRYDL_LIVE.refreshAccount();
     }
-    if (PAGE === 'history') {
+   if (PAGE === 'history') {
       window.renderHistory = function () {
         const f = document.getElementById('histFilter').value;
-        const rows = state.history.filter(h=>f==='ALL'||h.status===f);
-        const totalPips = state.history.reduce((a,b)=>a+b.pips,0);
-        const wins = state.history.filter(h=>h.pips>0);
-        document.getElementById('histTotalPips').textContent = (totalPips>=0?'+':'')+totalPips;
-        document.getElementById('histWinRate').textContent = Math.round((wins.length/state.history.length)*100)+'%';
-        document.getElementById('histCount').textContent = state.history.length;
-        document.getElementById('historyBody').innerHTML = rows.map(h=>`<tr><td class="num">${h.date}</td><td><strong>${h.symbol}</strong></td><td>${h.tf}</td><td><span class="badge ${h.dir==='BUY'?'buy':'sell'}">${h.dir}</span></td><td class="num">${h.entry}</td><td class="num">${h.exit}</td><td class="num ${h.pips>=0?'text-good':'text-bad'}">${h.pips>=0?'+':''}${h.pips}</td><td><span class="badge ${h.status==='TP HIT'?'buy':'sell'}">${h.status}</span></td></tr>`).join('');
+        const sourceList = (Array.isArray(state.history) && state.history.length) ? state.history : [];
+        const rows = sourceList.filter(h => f === 'ALL' || h.status === f);
+        const totalPips = Number(sourceList.reduce((a, b) => a + Number(b.pips || 0), 0).toFixed(1));
+        const wins = sourceList.filter(h => Number(h.pips || 0) > 0 || Number(h.profit || 0) > 0);
+        document.getElementById('histTotalPips').textContent = (totalPips >= 0 ? '+' : '') + totalPips;
+        document.getElementById('histWinRate').textContent = sourceList.length ? Math.round((wins.length / sourceList.length) * 100) + '%' : '0%';
+        document.getElementById('histCount').textContent = sourceList.length;
+        const tbody = document.getElementById('historyBody');
+        if (!rows.length) {
+          tbody.innerHTML = '<tr><td colspan="8" class="muted">Belum ada riwayat transaksi tertutup pada akun MT5.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = rows.map(h => {
+          const symLabel = h.symbol + (h.raw_symbol && h.raw_symbol !== h.symbol ? ` <span class="muted" style="font-size:0.72em">(${h.raw_symbol})</span>` : '');
+          const pNum = Number(h.pips || 0);
+          return `<tr><td class="num">${h.date}</td><td><strong>${symLabel}</strong></td><td>${h.tf}</td><td><span class="badge ${h.dir==='BUY'?'buy':'sell'}">${h.dir}</span></td><td class="num">${h.entry}</td><td class="num">${h.exit}</td><td class="num ${pNum>=0?'text-good':'text-bad'}">${pNum>=0?'+':''}${pNum}</td><td><span class="badge ${h.status==='TP HIT'?'buy':'sell'}">${h.status}</span></td></tr>`;
+        }).join('');
       };
+      if (!histListenerBound) {
+        histListenerBound = true;
+        window.addEventListener('fhrydl:mt5-history', e => {
+          if (Array.isArray(e.detail) && e.detail.length) {
+            state.history = e.detail;
+            if (PAGE === 'history' && window.renderHistory) renderHistory();
+          }
+        });
+      }
+      if (window.FHRYDL_LIVE && window.FHRYDL_LIVE.state && window.FHRYDL_LIVE.state.historyLoaded && window.FHRYDL_LIVE.state.history.length) {
+        state.history = window.FHRYDL_LIVE.state.history;
+      }
       renderHistory();
+      if (window.FHRYDL_LIVE && window.FHRYDL_LIVE.loadMt5History) {
+        window.FHRYDL_LIVE.loadMt5History();
+      }
     }
     if (PAGE === 'calculator') {
       const sel = document.getElementById('calcSymbol');
