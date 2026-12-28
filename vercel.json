@@ -1,8 +1,7 @@
 {
-  "cleanUrls": true,
   "rewrites": [
     {
-      "source": "/((?!api/|css/|js/|mt5-ea/).*)",
+      "source": "/(.*)",
       "destination": "/index.html"
     }
   ]
