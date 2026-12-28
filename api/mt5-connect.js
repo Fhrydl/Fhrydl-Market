@@ -4,6 +4,43 @@
 const MTAPI_BASE = (process.env.MTAPI_BASE_URL || 'https://mt5.mtapi.io').replace(/\/+$/, '');
 const MAX_ACCOUNTS_PER_USER = 3;
 
+// Normalisasi simbol untuk semua broker (JustMarkets .m, Exness m/c/r/z, IC Markets .raw/.pro, XM, HFM, dll.)
+function normalizeSymbol(raw) {
+  let s = String(raw ?? '').trim();
+  if (!s || s === '-') return '-';
+
+  // Hapus prefix '#' (mis. #AAPL, #BTCUSD)
+  s = s.replace(/^#+/, '');
+
+  // Hapus suffix bertanda pemisah titik/underscore/dash/plus (mis. XAUUSD.m, EURUSD.raw, GBPUSD_sb, USDJPY-std, XAUUSD+)
+  s = s.replace(/(\.[A-Za-z0-9]{1,8}|_[A-Za-z0-9]{1,6}|-[A-Za-z0-9]{1,6}|\+)$/, '');
+
+  // Hapus suffix 1 huruf kecil yang menempel langsung pada pair standar (mis. XAUUSDm, EURUSDc, GBPUSDz)
+  if (/^[A-Z]{6}[a-z]$/.test(s) || /^(BTC|ETH|SOL|XRP|BNB|LTC|XAU|XAG|WTI|BRN)[A-Z]{3}[a-z]$/.test(s)) {
+    s = s.slice(0, -1);
+  }
+
+  s = s.toUpperCase();
+  // Hapus trailing 'M'/'C'/'I'/'R'/'Z' jika berpola pair 6 huruf + 1 huruf suffix (mis. XAUUSDM -> XAUUSD)
+  if (/^[A-Z]{6}[MCIRZS]$/.test(s) && /(USD|EUR|GBP|JPY|AUD|CAD|CHF|NZD)[MCIRZS]$/.test(s)) {
+    const base = s.slice(0, 6);
+    if (!['EURUSD','GBPUSD','USDJPY','USDCHF','AUDUSD','USDCAD','NZDUSD','XAUUSD','XAGUSD'].includes(s)) {
+      s = base;
+    }
+  }
+  return s;
+}
+
+function getPipSize(sym) {
+  const s = normalizeSymbol(sym);
+  if (s.includes('XAU') || s.includes('GOLD')) return 0.1;
+  if (s.includes('XAG') || s.includes('SILVER')) return 0.01;
+  if (s.endsWith('JPY')) return 0.01;
+  if (/^(BTC|ETH|SOL|BNB|LTC|US30|US500|NAS100|USTEC|SPX|UK100|GER|JP225)/.test(s)) return 1;
+  if (/OIL|WTI|BRN/.test(s)) return 0.01;
+  return 0.0001;
+}
+
 function getCookie(cookieHeader, name) {
   if (!cookieHeader) return null;
   for (const part of cookieHeader.split(';')) {
@@ -36,6 +73,63 @@ async function fetchUserAccounts(sbUrl, sbHeaders, userId) {
   return Array.isArray(rows) ? rows : [];
 }
 
+async function syncHistoryFromMtApi(token, days = 90) {
+  if (!token) return [];
+  try {
+    const to = new Date();
+    const from = new Date(to.getTime() - days * 24 * 60 * 60 * 1000);
+    const fromStr = from.toISOString().slice(0, 19);
+    const toStr = to.toISOString().slice(0, 19);
+    const url = `${MTAPI_BASE}/OrderHistory?id=${encodeURIComponent(token)}&from=${encodeURIComponent(fromStr)}&to=${encodeURIComponent(toStr)}`;
+    const r = await fetch(url, { headers: { Accept: 'application/json' } });
+    if (!r.ok) return [];
+    const raw = await r.json().catch(() => []);
+    if (!Array.isArray(raw)) return [];
+
+    return raw
+      .filter(o => {
+        const t = String(o.orderType ?? o.type ?? '').toUpperCase();
+        const rawSym = String(o.symbol ?? '').trim();
+        return rawSym && (t.includes('BUY') || t.includes('SELL'));
+      })
+      .map(o => {
+        const rawSymbol = String(o.symbol ?? '-').trim();
+        const symbol = normalizeSymbol(rawSymbol);
+        const dir = String(o.orderType ?? o.type ?? '').toUpperCase().includes('SELL') ? 'SELL' : 'BUY';
+        const openPrice = Number(o.openPrice ?? o.open_price ?? 0);
+        const closePrice = Number(o.closePrice ?? o.close_price ?? 0);
+        const profit = Number(o.profit ?? 0);
+        const pip = getPipSize(symbol);
+        const rawPips = pip > 0 && openPrice > 0 && closePrice > 0
+          ? ((dir === 'BUY' ? closePrice - openPrice : openPrice - closePrice) / pip)
+          : 0;
+        const pips = Number(rawPips.toFixed(1));
+        const closeTime = o.closeTime || o.close_time || o.openTime || o.open_time || '';
+        const dateStr = closeTime ? String(closeTime).slice(0, 10) : '-';
+        const digits = pip >= 1 ? 1 : pip === 0.1 ? 2 : pip === 0.01 ? 3 : 5;
+
+        return {
+          ticket: o.ticket ?? o.id ?? '-',
+          date: dateStr,
+          symbol,
+          raw_symbol: rawSymbol,
+          tf: 'MT5',
+          dir,
+          volume: Number(o.lots ?? o.volume ?? 0),
+          entry: openPrice > 0 ? openPrice.toFixed(digits) : '-',
+          exit: closePrice > 0 ? closePrice.toFixed(digits) : '-',
+          pips,
+          profit,
+          status: profit >= 0 ? 'TP HIT' : 'SL HIT'
+        };
+      })
+      .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+      .slice(0, 100);
+  } catch (e) {
+    return [];
+  }
+}
+
 async function syncFromMtApi(token) {
   if (!token) return null;
   const headers = { Accept: 'application/json' };
@@ -50,15 +144,19 @@ async function syncFromMtApi(token) {
 
   const rawOrders = ordRes.ok ? await ordRes.json().catch(() => []) : [];
   const positions = Array.isArray(rawOrders)
-    ? rawOrders.map(p => ({
-        ticket: p.ticket ?? p.id ?? '-',
-        symbol: p.symbol ?? '-',
-        type: String(p.orderType ?? p.type ?? '').toUpperCase().includes('SELL') ? 'SELL' : 'BUY',
-        volume: Number(p.lots ?? p.volume ?? 0),
-        open_price: p.openPrice ?? p.open_price ?? '-',
-        current_price: p.closePrice ?? p.currentPrice ?? p.current_price ?? '-',
-        profit: Number(p.profit ?? 0)
-      }))
+    ? rawOrders.map(p => {
+        const rawSym = String(p.symbol ?? '-').trim();
+        return {
+          ticket: p.ticket ?? p.id ?? '-',
+          symbol: normalizeSymbol(rawSym),
+          raw_symbol: rawSym,
+          type: String(p.orderType ?? p.type ?? '').toUpperCase().includes('SELL') ? 'SELL' : 'BUY',
+          volume: Number(p.lots ?? p.volume ?? 0),
+          open_price: p.openPrice ?? p.open_price ?? '-',
+          current_price: p.closePrice ?? p.currentPrice ?? p.current_price ?? '-',
+          profit: Number(p.profit ?? 0)
+        };
+      })
     : [];
 
   const balance = Number(sum.balance ?? 0);
@@ -110,6 +208,7 @@ export default async function handler(req, res) {
 
   if (req.method === 'GET') {
     const reqLogin = req.query.login ? String(req.query.login).trim() : '';
+    const wantHistory = req.query.history === '1';
     const accounts = await fetchUserAccounts(sbUrl, sbHeaders, user.id);
 
     let acc = reqLogin
@@ -117,8 +216,12 @@ export default async function handler(req, res) {
       : accounts[0] || null;
 
     let ready = false;
+    let history = null;
     if (acc && acc.connected && acc.metaapi_account_id && acc.metaapi_region === 'mtapi') {
       try {
+        if (wantHistory) {
+          history = await syncHistoryFromMtApi(acc.metaapi_account_id, 90);
+        }
         const fresh = await syncFromMtApi(acc.metaapi_account_id);
         if (fresh) {
           ready = true;
@@ -134,14 +237,16 @@ export default async function handler(req, res) {
       } catch (e) {}
     }
 
-    return res.status(200).json({
+    const resp = {
       ok: true,
       ready: ready || Boolean(acc && Number(acc.balance) > 0),
       account: acc,
       accounts,
       max_accounts: MAX_ACCOUNTS_PER_USER,
       cloud_enabled: true
-    });
+    };
+    if (wantHistory) resp.history = Array.isArray(history) ? history : [];
+    return res.status(200).json(resp);
   }
 
   if (req.method === 'POST') {
