@@ -132,23 +132,6 @@ async function fetchForexFactory() {
     }))
     .filter((ev) => Number.isFinite(ev.ts));
 }
-
-// ============ SUMBER 2: TradingView ============
-
-async function fetchTradingView() {
-  const now = new Date();
-  const from = new Date(now.getTime() - 2 * 24 * 60 * 60 * 1000).toISOString();
-  const to = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString();
-  const countries = Object.keys(TV_CUR_MAP).join(',');
-  const url = `https://economic-calendar.tradingview.com/events?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&countries=${countries}`;
-
-  const r = await fetch(url, {
-    headers: {
-      Origin: 'https://www.tradingview.com',
-      Referer: 'https://www.tradingview.com/',
-      'User-Agent': 'Mozilla/5.0',
-      Accept: 'application/json'
-    }
   });
   if (!r.ok) throw new Error(`TV HTTP ${r.status}`);
   const json = await r.json();
@@ -317,7 +300,6 @@ export default async function handler(req, res) {
 
   const fetchers = [
     ['Forex Factory', fetchForexFactory],
-    ['TradingView',   fetchTradingView],
     ['Investing.com', fetchInvestingRSS],
     ['MarketWatch',   fetchMarketWatchRSS],
     ['FXStreet',      fetchFXStreetRSS],
