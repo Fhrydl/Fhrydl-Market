@@ -17,10 +17,27 @@
     AVAXUSDT: { symbol: 'AVAXUSD', digits: 2 }
   };
 
+  function normalizeSymbol(raw) {
+    let s = String(raw ?? '').trim();
+    if (!s || s === '-') return '-';
+    s = s.replace(/^#+/, '');
+    s = s.replace(/(\.[A-Za-z0-9]{1,8}|_[A-Za-z0-9]{1,6}|-[A-Za-z0-9]{1,6}|\+)$/, '');
+    if (/^[A-Z]{6}[a-z]$/.test(s) || /^(BTC|ETH|SOL|XRP|BNB|LTC|XAU|XAG|WTI|BRN)[A-Z]{3}[a-z]$/.test(s)) {
+      s = s.slice(0, -1);
+    }
+    s = s.toUpperCase();
+    if (/^[A-Z]{6}[MCIRZS]$/.test(s) && /(USD|EUR|GBP|JPY|AUD|CAD|CHF|NZD)[MCIRZS]$/.test(s)) {
+      s = s.slice(0, 6);
+    }
+    return s;
+  }
+
   const state = {
     quotes: new Map(),
     account: null,
     accounts: [],
+    history: [],
+    historyLoaded: false,
     activeLogin: localStorage.getItem('fhrydl_active_mt5_login') || '',
     isLive: false,
     sources: new Set(),
@@ -45,10 +62,9 @@
   }
 
   function setFeedBadge(mode) {
-    // mode: 'live' | 'connecting' | 'offline'
     state.isLive = mode === 'live';
     document.querySelectorAll('.pill.demo, .pill.live, .pill.err, #feedStatusPill').forEach(el => {
-      if (el.id === 'mt5ConnPill') return; // jangan timpa pill status koneksi MT5
+      if (el.id === 'mt5ConnPill') return;
       el.classList.remove('demo', 'live', 'err');
       if (mode === 'live') {
         el.classList.add('live');
@@ -69,7 +85,7 @@
     if (!Number.isFinite(bid) || bid <= 0) return;
 
     const normalized = {
-      symbol: String(q.symbol).toUpperCase(),
+      symbol: normalizeSymbol(q.symbol),
       bid,
       ask: q.ask != null && Number(q.ask) > 0 ? Number(q.ask) : bid,
       spread: q.spread != null ? Number(q.spread) : undefined,
@@ -103,7 +119,7 @@
       const batch = [];
       for (const q of data.quotes) {
         handleQuote(q, false);
-        batch.push(state.quotes.get(String(q.symbol).toUpperCase()));
+        batch.push(state.quotes.get(normalizeSymbol(q.symbol)));
       }
 
       window.dispatchEvent(new CustomEvent('fhrydl:quotes-batch', { detail: batch.filter(Boolean) }));
@@ -148,7 +164,7 @@
     } catch (e) {}
   }
 
-    function renderSavedAccounts() {
+  function renderSavedAccounts() {
     const countEl = document.getElementById('mt5SavedCount');
     const listEl = document.getElementById('mt5SavedList');
     if (countEl) countEl.textContent = String(state.accounts.length);
@@ -254,7 +270,7 @@
         ? acc.positions.map(p => `
             <tr>
               <td class="num">${esc(p.ticket ?? '-')}</td>
-              <td><strong>${esc(p.symbol ?? '-')}</strong></td>
+              <td><strong>${esc(normalizeSymbol(p.symbol ?? '-'))}</strong>${p.raw_symbol && p.raw_symbol !== normalizeSymbol(p.symbol) ? ` <span class="muted" style="font-size:0.7em">(${esc(p.raw_symbol)})</span>` : ''}</td>
               <td><span class="badge ${String(p.type).toUpperCase() === 'BUY' ? 'buy' : 'sell'}">${esc(p.type ?? '-')}</span></td>
               <td class="num">${esc(p.volume ?? 0)}</td>
               <td class="num">${esc(p.open_price ?? '-')}</td>
@@ -284,6 +300,24 @@
       }
     } catch (e) {}
     return null;
+  }
+
+  async function loadMt5History(login = '') {
+    try {
+      const targetLogin = login || state.activeLogin || '';
+      const qs = new URLSearchParams({ history: '1' });
+      if (targetLogin) qs.set('login', targetLogin);
+      const res = await fetch('/api/mt5-connect?' + qs.toString(), { cache: 'no-store' });
+      if (!res.ok) return [];
+      const data = await res.json();
+      if (data && data.ok && Array.isArray(data.history)) {
+        state.history = data.history;
+        state.historyLoaded = true;
+        window.dispatchEvent(new CustomEvent('fhrydl:mt5-history', { detail: data.history }));
+        return data.history;
+      }
+    } catch (e) {}
+    return [];
   }
 
   async function selectAccount(login) {
@@ -343,10 +377,8 @@
     const { data: { session } } = await sb.auth.getSession();
     if (!session) return;
 
-    // 1. Muat akun MT5 asli dari server/Supabase
     await refreshAccount();
 
-    // 2. Muat quote MT5 terbaru dari Supabase jika ada
     try {
       const { data: mqRows } = await sb
         .from('market_quotes')
@@ -363,7 +395,6 @@
       }
     } catch (e) {}
 
-    // 3. Subscribe Supabase Realtime untuk mt5_accounts (hanya milik user ini) & market_quotes
     sb.channel('fhrydl-live-channel')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'mt5_accounts', filter: `user_id=eq.${session.user.id}` }, payload => {
         if (payload.new) renderAccount(payload.new);
@@ -381,7 +412,9 @@
     refreshAccount,
     selectAccount,
     removeSavedAccount,
-    loadLiveQuotes
+    loadLiveQuotes,
+    loadMt5History,
+    normalizeSymbol
   };
 
   document.addEventListener('DOMContentLoaded', () => {
