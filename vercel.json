@@ -1,3 +1,9 @@
 {
-  "cleanUrls": true
+  "cleanUrls": true,
+  "rewrites": [
+    {
+      "source": "/((?!api/|css/|js/|mt5-ea/).*)",
+      "destination": "/index.html"
+    }
+  ]
 }
