@@ -253,7 +253,8 @@ const symName = (window.FHRYDL_LIVE && window.FHRYDL_LIVE.normalizeSymbol)
     shellSlot.innerHTML = `
       <aside class="sidebar" id="sidebar" aria-label="Menu navigasi">
         <div class="sidebar-brand">
-          <div class="sidebar-logo">   <img src="/assets/logo-fm.jpg" alt="Logo FM" class="sidebar-logo-img" /> </div>
+          <div class="sidebar-logo"> 
+          <img src="/assets/logo-fm.jpg" alt="Logo FM" class="sidebar-logo-img" /> </div>
           <div class="sidebar-brand-text">
             <strong>FHRYDL MARKET</strong>
             <span>MT5 Signal Hub</span>
