@@ -736,13 +736,13 @@ const symName = (window.FHRYDL_LIVE && window.FHRYDL_LIVE.normalizeSymbol)
           badge.textContent = 'Memuat berita...';
         }
         try {
-          const r = await fetch('/api/live-news', { cache: 'no-store' });
+          const r = await fetch('/api/live-news?force=0', { cache: 'no-store' });
           const data = await r.json();
           if (data && data.ok && Array.isArray(data.items) && data.items.length) {
             state.news = data.items;
             if (badge) {
               badge.className = 'pill live';
-              badge.innerHTML = `<span class="dot"></span>Sumber: ${data.source || 'Forex Factory (Live)'}`;
+              badge.innerHTML = `<span class="dot"></span>${data.aiLabel ? data.aiLabel + ' · ' : ''}${data.source || 'Live Feed'}`;
             }
             renderNews();
             return;
@@ -1270,4 +1270,3 @@ const symName = (window.FHRYDL_LIVE && window.FHRYDL_LIVE.normalizeSymbol)
     initResponsiveTables();
   }
 })();
-
