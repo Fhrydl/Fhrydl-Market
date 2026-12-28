@@ -658,74 +658,107 @@ const symName = (window.FHRYDL_LIVE && window.FHRYDL_LIVE.normalizeSymbol)
       const qSym = ROUTE_PARAMS.get('sym');
       sel.value = (qSym && state.symbols.some(s=>s.symbol===qSym)) ? qSym : 'XAUUSD';
 
-      function drawRealCandles(s, candles) {
-        const canvas = document.getElementById('indCandleCanvas');
-        if (!canvas || !s || !candles || !candles.length) return;
-        const rect = canvas.parentElement.getBoundingClientRect();
-        const dpr = window.devicePixelRatio || 1;
-        const w = Math.max(280, rect.width), h = Math.max(220, rect.height);
-        canvas.width = w*dpr; canvas.height = h*dpr;
-        const ctx = canvas.getContext('2d'); ctx.scale(dpr, dpr);
-        const bars = candles.slice(-40);
-        let minP = Math.min(...bars.map(b=>b.low), s.sl, s.tp1);
-        let maxP = Math.max(...bars.map(b=>b.high), s.sl, s.tp1);
-        const padP = (maxP-minP)*0.08 || s.pip*5; minP -= padP; maxP += padP;
-        const pad = { l:12, r:64, t:16, b:18 }, pw = w-pad.l-pad.r, ph = h-pad.t-pad.b;
-        const yOf = p => pad.t + ph*(1-(p-minP)/(maxP-minP));
-        const step = pw/bars.length, cw = Math.max(4, step*0.58);
-        bars.forEach((b,i)=>{
-          const x = pad.l+i*step+step/2, up = b.close>=b.open;
-          ctx.strokeStyle = ctx.fillStyle = up ? '#1b873f' : '#e53935'; ctx.lineWidth = 1.4;
-          ctx.beginPath(); ctx.moveTo(x, yOf(b.high)); ctx.lineTo(x, yOf(b.low)); ctx.stroke();
-          const yt = yOf(Math.max(b.open,b.close)), yb = yOf(Math.min(b.open,b.close));
-          ctx.fillRect(x-cw/2, yt, cw, Math.max(2, yb-yt));
-        });
-        const hline = (p, c, lbl) => {
-          const y = yOf(p); ctx.save(); ctx.setLineDash([4,4]); ctx.strokeStyle=c; ctx.lineWidth=1.4;
-          ctx.beginPath(); ctx.moveTo(pad.l,y); ctx.lineTo(w-pad.r,y); ctx.stroke(); ctx.restore();
-          ctx.fillStyle=c; ctx.font='700 9px "IBM Plex Mono",monospace'; ctx.fillText(lbl, pad.l+4, y-4);
-        };
-        hline(s.tp1,'#1b873f','TP1'); hline(s.sl,'#e53935','SL');
+      function toTradingViewSymbol(s) {
+        if (!s) return 'OANDA:EURUSD';
+        const sym = String(s.symbol || '').toUpperCase();
+        if (s.cat === 'Crypto') return 'BINANCE:' + sym.replace(/USD$/, 'USDT');
+        if (s.cat === 'Major' || s.cat === 'Minor' || s.cat === 'Exotic' || s.cat === 'Metals') {
+          return 'OANDA:' + sym;
+        }
+        if (s.cat === 'Stocks') return 'NASDAQ:' + sym;
+        if (sym === 'USOIL') return 'TVC:USOIL';
+        if (sym === 'UKOIL') return 'TVC:UKOIL';
+        if (sym === 'US30') return 'TVC:DJI';
+        if (sym === 'NAS100') return 'NASDAQ:NDX';
+        if (sym === 'SPX500') return 'SP:SPX';
+        if (sym === 'GER40' || sym === 'DE40') return 'XETR:DAX';
+        if (sym === 'UK100') return 'TVC:UKX';
+        if (sym === 'JP225') return 'TVC:NI225';
+        return sym;
       }
 
-      async function loadCandlesForSymbol(sym) {
-        try {
-          const r = await fetch(`/api/live-candles?symbol=${encodeURIComponent(sym)}&tf=H1`, { cache: 'no-store' });
-          const data = await r.json();
-          if (data && data.ok && Array.isArray(data.candles) && data.candles.length) {
-            state.liveCandles = data.candles;
-            return;
-          }
-        } catch (e) {}
-        state.liveCandles = [];
+      function mountTVWidget(container, scriptUrl, config) {
+        if (!container) return;
+        container.classList.add('tradingview-widget-container');
+        container.innerHTML = '<div class="tradingview-widget-container__widget" style="width:100%;height:100%;"></div>';
+        const script = document.createElement('script');
+        script.type = 'text/javascript';
+        script.src = scriptUrl;
+        script.async = true;
+        script.textContent = JSON.stringify(config);
+        container.appendChild(script);
       }
 
       window.renderIndicatorsLiveTick = function () {
-        const s = state.symbols.find(x=>x.symbol===sel.value) || state.symbols[0];
-        if (state.liveCandles.length) {
-          const last = state.liveCandles[state.liveCandles.length - 1];
-          last.close = s.price;
-          if (s.price > last.high) last.high = s.price;
-          if (s.price < last.low) last.low = s.price;
-          drawRealCandles(s, state.liveCandles);
-        } else {
-          drawCandles(s);
-        }
-        document.getElementById('indPivotBox').innerHTML = `<div><span>ENTRY</span><strong>${fmtPrice(s.entry,s.digits)}</strong></div><div><span>SL</span><strong class="text-bad">${fmtPrice(s.sl,s.digits)}</strong></div><div><span>TP1</span><strong class="text-good">${fmtPrice(s.tp1,s.digits)}</strong></div><div><span>ATR</span><strong>${fmtPrice(s.atr,s.digits)}</strong></div>`;
+        // Widget TradingView sudah memperbarui harga & indikator secara realtime otomatis
       };
 
-      window.renderIndicators = async function () {
-        const s = state.symbols.find(x=>x.symbol===sel.value) || state.symbols[0];
-        await loadCandlesForSymbol(s.symbol);
-        if (state.liveCandles.length) drawRealCandles(s, state.liveCandles);
-        else drawCandles(s);
+      window.renderIndicators = function () {
+        const s = state.symbols.find(x => x.symbol === sel.value) || state.symbols[0];
+        if (!s) return;
+        const tvSymbol = toTradingViewSymbol(s);
+
+        // 1. Advanced Chart Candlestick Realtime TradingView (tema terang sesuai style.css)
+        const canvas = document.getElementById('indCandleCanvas');
+        const chartBox = canvas ? canvas.parentElement : document.getElementById('tvChartBox');
+        if (chartBox) {
+          chartBox.id = 'tvChartBox';
+          chartBox.style.height = '480px';
+          chartBox.style.width = '100%';
+          mountTVWidget(
+            chartBox,
+            'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js',
+            {
+              autosize: true,
+              symbol: tvSymbol,
+              interval: '60',
+              timezone: 'Asia/Jakarta',
+              theme: 'light',
+              style: '1',
+              locale: 'id',
+              allow_symbol_change: true,
+              hide_top_toolbar: false,
+              withdateranges: true,
+              save_image: false
+            }
+          );
+        }
+
+        // 2. Technical Analysis Gauge (Buy / Sell / Neutral) Realtime TradingView
+        const taBox = document.getElementById('indPivotBox');
+        if (taBox) {
+          taBox.style.display = 'block';
+          taBox.style.height = '420px';
+          taBox.style.width = '100%';
+          mountTVWidget(
+            taBox,
+            'https://s3.tradingview.com/external-embedding/embed-widget-technical-analysis.js',
+            {
+              interval: '1h',
+              width: '100%',
+              isTransparent: false,
+              height: 400,
+              symbol: tvSymbol,
+              showIntervalTabs: true,
+              displayMode: 'single',
+              locale: 'id',
+              colorTheme: 'light'
+            }
+          );
+        }
+
         const vb = document.getElementById('indVerdictBadge');
-        vb.className = 'badge '+(s.signal==='BUY'?'buy':s.signal==='SELL'?'sell':'wait');
-        vb.textContent = `${s.signal} (${s.conf}%)`;
-        document.getElementById('indPivotBox').innerHTML = `<div><span>ENTRY</span><strong>${fmtPrice(s.entry,s.digits)}</strong></div><div><span>SL</span><strong class="text-bad">${fmtPrice(s.sl,s.digits)}</strong></div><div><span>TP1</span><strong class="text-good">${fmtPrice(s.tp1,s.digits)}</strong></div><div><span>ATR</span><strong>${fmtPrice(s.atr,s.digits)}</strong></div>`;
-        const rows = [['EMA 20', s.emaTrend, s.signal],['EMA 50', s.emaTrend, s.signal],['RSI (14)', s.rsi, s.rsi<45?'BUY':s.rsi>55?'SELL':'WAIT'],['MACD', s.macd, s.macd==='BULLISH'?'BUY':'SELL'],['Stochastic', s.stoch, s.stoch<30?'BUY':s.stoch>70?'SELL':'WAIT'],['ADX (14)', s.adx, s.adx>25?s.signal:'WAIT']];
-        document.getElementById('indTableBody').innerHTML = rows.map(r=>`<tr><td><strong>${r[0]}</strong></td><td class="num">${r[1]}</td><td><span class="badge ${r[2]==='BUY'?'buy':r[2]==='SELL'?'sell':'wait'}">${r[2]}</span></td></tr>`).join('');
+        if (vb) {
+          vb.className = 'badge buy';
+          vb.textContent = 'TRADINGVIEW LIVE';
+        }
+
+        const tbody = document.getElementById('indTableBody');
+        if (tbody) {
+          tbody.innerHTML = `<tr><td colspan="3" class="muted">Seluruh grafik candlestick &amp; sinyal teknikal untuk <strong>${s.symbol}</strong> (${tvSymbol}) kini langsung berasal dari <strong>TradingView Live</strong> (tanpa data simulasi).</td></tr>`;
+        }
       };
+
       renderIndicators();
     }
     if (PAGE === 'mt5') {
