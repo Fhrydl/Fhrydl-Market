@@ -98,7 +98,7 @@
   const state = {
     symbols,
     news: (window.DEFAULT_NEWS || []).map(n => ({ ...n })),
-    history: window.DEFAULT_HISTORY || [],
+    history: [],
     symCat: 'ALL',
     liveTick: true,
     masterNewsAlert: true,
@@ -837,10 +837,10 @@ const symName = (window.FHRYDL_LIVE && window.FHRYDL_LIVE.normalizeSymbol)
       if (!histListenerBound) {
         histListenerBound = true;
         window.addEventListener('fhrydl:mt5-history', e => {
-          if (Array.isArray(e.detail) && e.detail.length) {
-            state.history = e.detail;
-            if (PAGE === 'history' && window.renderHistory) renderHistory();
-          }
+     if (Array.isArray(e.detail)) {
+  state.history = e.detail;
+  if (PAGE === 'history' && window.renderHistory) renderHistory();
+}
         });
       }
       if (window.FHRYDL_LIVE && window.FHRYDL_LIVE.state && window.FHRYDL_LIVE.state.historyLoaded && window.FHRYDL_LIVE.state.history.length) {
