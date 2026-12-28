@@ -63,8 +63,7 @@
 
   function setFeedBadge(mode) {
     state.isLive = mode === 'live';
-    document.querySelectorAll('.pill.demo, .pill.live, .pill.err, #feedStatusPill').forEach(el => {
-      if (el.id === 'mt5ConnPill') return;
+  document.querySelectorAll('#feedStatusPill').forEach(el => {
       el.classList.remove('demo', 'live', 'err');
       if (mode === 'live') {
         el.classList.add('live');
