@@ -766,7 +766,7 @@ const symName = (window.FHRYDL_LIVE && window.FHRYDL_LIVE.normalizeSymbol)
           .sort((a, b) => {
             const ta = a.date ? new Date(a.date).getTime() : 0;
             const tb = b.date ? new Date(b.date).getTime() : 0;
-            return ta - tb;
+            return tb - ta;
           });
 
         const tbody = document.getElementById('newsBody');
