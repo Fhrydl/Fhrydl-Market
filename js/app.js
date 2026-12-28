@@ -108,10 +108,11 @@
 
   function applyLiveQuote(q) {
     if (!q || !q.symbol || q.bid == null) return;
-   const symName = (window.FHRYDL_LIVE && window.FHRYDL_LIVE.normalizeSymbol)
+const symName = (window.FHRYDL_LIVE && window.FHRYDL_LIVE.normalizeSymbol)
       ? window.FHRYDL_LIVE.normalizeSymbol(q.symbol)
       : String(q.symbol).toUpperCase().replace(/(\.[A-Za-z0-9]{1,8}|_[A-Za-z0-9]{1,6}|-[A-Za-z0-9]{1,6}|\+)$/, '');
-
+    const s = state.symbols.find(x => x.symbol === symName);
+    if (!s) return;
     const price = Number(q.bid);
     if (!Number.isFinite(price) || price <= 0) return;
 
