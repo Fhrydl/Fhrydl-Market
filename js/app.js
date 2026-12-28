@@ -742,7 +742,7 @@ const symName = (window.FHRYDL_LIVE && window.FHRYDL_LIVE.normalizeSymbol)
             state.news = data.items;
             if (badge) {
               badge.className = 'pill live';
-              badge.innerHTML = `<span class="dot"></span>${data.aiLabel ? data.aiLabel + ' · ' : ''}${data.source || 'Live Feed'}`;
+              badge.innerHTML = '<span class="dot"></span>LIVE NEWS';
             }
             renderNews();
             return;
