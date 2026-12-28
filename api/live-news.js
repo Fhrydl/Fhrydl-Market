@@ -209,7 +209,7 @@ function mergeEvents(lists) {
   });
 
   return merged
-    .sort((a, b) => a.ts - b.ts)
+    .sort((a, b) => b.ts - a.ts)
     .map((ev, idx) => {
       const sourceCount = ev.sources.length;
       const { action, actionPair, acc } = computeSignalAndScore({ ...ev, sourceCount });
