@@ -276,7 +276,7 @@ const symName = (window.FHRYDL_LIVE && window.FHRYDL_LIVE.normalizeSymbol)
             </div>
           </div>
           <div>
-            <div class="nav-group-label">Analisa & Bridge</div>
+            <div class="nav-group-label">Analisa</div>
             <div class="nav-list">
               ${item('#indicators','indicators','trending-up','Indikator MTF')}
               ${item('#mt5','mt5','link-2','Akun MT5')}
