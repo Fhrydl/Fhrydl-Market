@@ -508,7 +508,6 @@ const symName = (window.FHRYDL_LIVE && window.FHRYDL_LIVE.normalizeSymbol)
           <div class="conf-bar"><div class="conf-fill ${fCls}" style="width:${conf}%"></div></div>
         </div>
         <div class="ai-note">${summary}</div>
-        <div class="ai-meta"><span>${providerLabel}</span><span>${sourceLabel}</span></div>
         <div style="display:flex;gap:6px;flex-wrap:wrap">
           <a class="btn sm" href="#indicators?sym=${item.symbol}" onclick="return navigateTo('indicators',{sym:'${item.symbol}'},event)">Chart</a>
           <button type="button" class="sm secondary" onclick="refreshOneAiSignal('${item.symbol}','${tf}')">Analisa AI</button>
@@ -569,7 +568,7 @@ const symName = (window.FHRYDL_LIVE && window.FHRYDL_LIVE.normalizeSymbol)
       const activeEl = document.getElementById('kpiActiveSignals');
       const subEl = document.getElementById('kpiBuySellSub');
       if (activeEl) activeEl.textContent = vals.length ? String(buyCount + sellCount) : String(state.symbols.filter(s => s.signal !== 'WAIT').length);
-      if (subEl) subEl.textContent = vals.length ? `${buyCount} BUY · ${sellCount} SELL (AI Gratis)` : 'Binance & Yahoo Live';
+      if (subEl) subEl.textContent = vals.length ? `${buyCount} BUY · ${sellCount} SELL` : 'Live Market';
     }
 
     if (PAGE === 'dashboard') {
@@ -853,7 +852,7 @@ const symName = (window.FHRYDL_LIVE && window.FHRYDL_LIVE.normalizeSymbol)
         }
         if (box) {
           if (!ai) {
-            box.innerHTML = '<div style="grid-column:1/-1" class="muted">Menghitung indikator &amp; meminta analisa AI gratis...</div>';
+            box.innerHTML = '<div style="grid-column:1/-1" class="muted">Memuat analisa...</div>';
             return;
           }
           box.innerHTML = `
@@ -861,7 +860,7 @@ const symName = (window.FHRYDL_LIVE && window.FHRYDL_LIVE.normalizeSymbol)
             <div><span>STOP LOSS</span><strong class="text-bad">${fmtPrice(ai.sl, digits)}</strong></div>
             <div><span>TP 1</span><strong class="text-good">${fmtPrice(ai.tp1, digits)}</strong></div>
             <div><span>TP 2</span><strong class="text-good">${fmtPrice(ai.tp2, digits)}</strong></div>
-            <div style="grid-column:1/-1;text-align:left"><div class="ai-note">${ai.summary}</div><div class="ai-meta" style="margin-top:6px"><span>${ai.aiLabel || 'AI Gratis'}</span><span>${String(ai.aiModel || '')}</span></div></div>
+            <div style="grid-column:1/-1;text-align:left"><div class="ai-note">${ai.summary}</div></div>
           `;
         }
       }
