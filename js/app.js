@@ -297,14 +297,70 @@ const symName = (window.FHRYDL_LIVE && window.FHRYDL_LIVE.normalizeSymbol)
     `;
   }
 
+  function toTradingViewSymbol(s) {
+    if (!s) return 'OANDA:EURUSD';
+    const sym = String(typeof s === 'string' ? s : s.symbol || '').toUpperCase();
+    const cat = typeof s === 'object' ? (s.cat || '') : '';
+    if (cat === 'Crypto') return 'BINANCE:' + sym.replace(/USD$/, 'USDT');
+    if (cat === 'Major' || cat === 'Minor' || cat === 'Exotic' || cat === 'Metals') {
+      return 'OANDA:' + sym;
+    }
+    if (cat === 'Stocks') return 'NASDAQ:' + sym;
+    if (sym === 'USOIL') return 'TVC:USOIL';
+    if (sym === 'UKOIL') return 'TVC:UKOIL';
+    if (sym === 'US30') return 'TVC:DJI';
+    if (sym === 'NAS100') return 'NASDAQ:NDX';
+    if (sym === 'SPX500') return 'SP:SPX';
+    if (sym === 'GER40' || sym === 'DE40') return 'XETR:DAX';
+    if (sym === 'UK100') return 'TVC:UKX';
+    if (sym === 'JP225') return 'TVC:NI225';
+    return sym;
+  }
+
+  function mountTVWidget(container, scriptUrl, config) {
+    if (!container) return;
+    container.classList.add('tradingview-widget-container');
+    container.innerHTML = '<div class="tradingview-widget-container__widget" style="width:100%;height:100%;"></div>';
+    const script = document.createElement('script');
+    script.type = 'text/javascript';
+    script.src = scriptUrl;
+    script.async = true;
+    script.textContent = JSON.stringify(config);
+    container.appendChild(script);
+  }
+
   function renderTicker() {
     const el = document.getElementById('tickerTrack');
     if (!el) return;
-    const html = state.symbols.slice(0, 14).map(s => {
-      const cls = s.change >= 0 ? 'tick-up' : 'tick-dn';
-      return `<span class="tick-item" onclick="navigateTo('indicators',{sym:'${s.symbol}'})">${s.symbol} <strong>${fmtPrice(s.price, s.digits)}</strong> <span class="${cls}">${s.change >= 0 ? '+' : ''}${s.change.toFixed(2)}%</span></span>`;
-    }).join('');
-    el.innerHTML = html + html;
+    const host = el.parentElement || el;
+    if (host.dataset.tvTickerMounted === '1') return;
+    host.dataset.tvTickerMounted = '1';
+    host.style.overflow = 'visible';
+    host.style.minHeight = '46px';
+    host.style.padding = '0';
+    mountTVWidget(
+      host,
+      'https://s3.tradingview.com/external-embedding/embed-widget-ticker-tape.js',
+      {
+        symbols: [
+          { proName: 'OANDA:EURUSD', title: 'EUR/USD' },
+          { proName: 'OANDA:GBPUSD', title: 'GBP/USD' },
+          { proName: 'OANDA:USDJPY', title: 'USD/JPY' },
+          { proName: 'OANDA:XAUUSD', title: 'XAU/USD' },
+          { proName: 'TVC:USOIL', title: 'USOIL' },
+          { proName: 'TVC:DJI', title: 'US30' },
+          { proName: 'NASDAQ:NDX', title: 'NAS100' },
+          { proName: 'BINANCE:BTCUSDT', title: 'BTC/USDT' },
+          { proName: 'BINANCE:ETHUSDT', title: 'ETH/USDT' },
+          { proName: 'BINANCE:SOLUSDT', title: 'SOL/USDT' }
+        ],
+        showSymbolLogo: true,
+        isTransparent: true,
+        displayMode: 'adaptive',
+        colorTheme: 'light',
+        locale: 'id'
+      }
+    );
   }
 
     function getMarketStatus(cat, now = new Date()) {
@@ -499,24 +555,99 @@ const symName = (window.FHRYDL_LIVE && window.FHRYDL_LIVE.normalizeSymbol)
       renderSignals();
     }
     if (PAGE === 'symbols') {
-      window.setSymCat = function (c) { state.symCat = c; renderSymTabs(); renderSymbols(); };
-      function renderSymTabs() {
-        document.getElementById('symCatTabs').innerHTML = SYM_CATS.map(c=>`<button type="button" class="tab-btn ${state.symCat===c?'active':''}" onclick="setSymCat('${c}')">${c==='ALL'?'Semua':c}</button>`).join('');
+      const tabsEl = document.getElementById('symCatTabs');
+      const tbodyEl = document.getElementById('symbolsBody');
+      const countEl = document.getElementById('symFilteredCount');
+      const tableWrap = tbodyEl ? tbodyEl.closest('.table-wrap') || tbodyEl.closest('table')?.parentElement : null;
+
+      if (tabsEl) {
+        tabsEl.innerHTML = '<span class="badge buy">TRADINGVIEW LIVE MARKET OVERVIEW</span>';
       }
+      if (countEl) {
+        countEl.textContent = 'Live';
+      }
+
+      window.setSymCat = function () {};
       window.renderSymbols = function () {
-        const q = (document.getElementById('symSearch').value||'').toUpperCase().trim();
-        const sort = document.getElementById('symSort').value;
-        let list = state.symbols.filter(s => (state.symCat==='ALL'||s.cat===state.symCat) && (!q||s.symbol.includes(q)||s.cat.toUpperCase().includes(q)));
-        if (sort==='conf') list.sort((a,b)=>b.conf-a.conf);
-        else if (sort==='change') list.sort((a,b)=>Math.abs(b.change)-Math.abs(a.change));
-        else list.sort((a,b)=>a.symbol.localeCompare(b.symbol));
-        document.getElementById('symFilteredCount').textContent = list.length;
-                document.getElementById('symbolsBody').innerHTML = list.map(s => {
-          const mkt = getMarketStatus(s.cat);
-          return `<tr><td><strong>${s.symbol}</strong></td><td><span class="badge cat">${s.cat}</span></td><td><span class="badge ${mkt.open?'buy':'sell'}">${mkt.label}</span></td><td class="num">${fmtPrice(s.price,s.digits)} / ${fmtPrice(s.price+s.spread*s.pip,s.digits)}</td><td class="num">${s.spread.toFixed(1)}</td><td class="num ${s.change>=0?'text-good':'text-bad'}">${s.change>=0?'+':''}${s.change.toFixed(2)}%</td><td class="num">${s.rsi}</td><td>${s.emaTrend}</td><td><span class="badge ${s.signal==='BUY'?'buy':s.signal==='SELL'?'sell':'wait'}">${s.signal}</span></td><td class="num"><strong>${s.conf}%</strong></td><td><a class="btn sm" href="#indicators?sym=${s.symbol}" onclick="return navigateTo('indicators',{sym:'${s.symbol}'},event)">Chart</a></td></tr>`;
-             }).join('');
+        const target = tableWrap || (tbodyEl ? tbodyEl.closest('table') : null);
+        if (!target || target.dataset.tvMarketMounted === '1') return;
+        target.dataset.tvMarketMounted = '1';
+        target.style.height = '580px';
+        target.style.width = '100%';
+        mountTVWidget(
+          target,
+          'https://s3.tradingview.com/external-embedding/embed-widget-market-overview.js',
+          {
+            colorTheme: 'light',
+            dateRange: '1D',
+            showChart: true,
+            locale: 'id',
+            width: '100%',
+            height: '100%',
+            isTransparent: false,
+            showSymbolLogo: true,
+            showFloatingTooltip: true,
+            tabs: [
+              {
+                title: 'Forex Major',
+                symbols: [
+                  { s: 'OANDA:EURUSD', d: 'EUR/USD' },
+                  { s: 'OANDA:GBPUSD', d: 'GBP/USD' },
+                  { s: 'OANDA:USDJPY', d: 'USD/JPY' },
+                  { s: 'OANDA:USDCHF', d: 'USD/CHF' },
+                  { s: 'OANDA:AUDUSD', d: 'AUD/USD' },
+                  { s: 'OANDA:USDCAD', d: 'USD/CAD' },
+                  { s: 'OANDA:NZDUSD', d: 'NZD/USD' }
+                ]
+              },
+              {
+                title: 'Metals & Energy',
+                symbols: [
+                  { s: 'OANDA:XAUUSD', d: 'Gold / USD' },
+                  { s: 'OANDA:XAGUSD', d: 'Silver / USD' },
+                  { s: 'TVC:USOIL', d: 'Crude Oil (WTI)' },
+                  { s: 'TVC:UKOIL', d: 'Brent Oil' },
+                  { s: 'OANDA:XPTUSD', d: 'Platinum' }
+                ]
+              },
+              {
+                title: 'Indices',
+                symbols: [
+                  { s: 'TVC:DJI', d: 'Dow Jones (US30)' },
+                  { s: 'NASDAQ:NDX', d: 'Nasdaq 100' },
+                  { s: 'SP:SPX', d: 'S&P 500' },
+                  { s: 'XETR:DAX', d: 'DAX 40' },
+                  { s: 'TVC:UKX', d: 'FTSE 100' },
+                  { s: 'TVC:NI225', d: 'Nikkei 225' }
+                ]
+              },
+              {
+                title: 'Crypto',
+                symbols: [
+                  { s: 'BINANCE:BTCUSDT', d: 'Bitcoin' },
+                  { s: 'BINANCE:ETHUSDT', d: 'Ethereum' },
+                  { s: 'BINANCE:SOLUSDT', d: 'Solana' },
+                  { s: 'BINANCE:XRPUSDT', d: 'Ripple' },
+                  { s: 'BINANCE:BNBUSDT', d: 'BNB' },
+                  { s: 'BINANCE:DOGEUSDT', d: 'Dogecoin' }
+                ]
+              },
+              {
+                title: 'Stocks',
+                symbols: [
+                  { s: 'NASDAQ:AAPL', d: 'Apple' },
+                  { s: 'NASDAQ:MSFT', d: 'Microsoft' },
+                  { s: 'NASDAQ:NVDA', d: 'NVIDIA' },
+                  { s: 'NASDAQ:TSLA', d: 'Tesla' },
+                  { s: 'NASDAQ:AMZN', d: 'Amazon' },
+                  { s: 'NASDAQ:GOOGL', d: 'Alphabet' }
+                ]
+              }
+            ]
+          }
+        );
       };
-      renderSymTabs(); renderSymbols();
+      renderSymbols();
     }
     if (PAGE === 'news') {
       const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
@@ -657,37 +788,6 @@ const symName = (window.FHRYDL_LIVE && window.FHRYDL_LIVE.normalizeSymbol)
       sel.innerHTML = state.symbols.map(s=>`<option value="${s.symbol}">${s.symbol} (${s.cat})</option>`).join('');
       const qSym = ROUTE_PARAMS.get('sym');
       sel.value = (qSym && state.symbols.some(s=>s.symbol===qSym)) ? qSym : 'XAUUSD';
-
-      function toTradingViewSymbol(s) {
-        if (!s) return 'OANDA:EURUSD';
-        const sym = String(s.symbol || '').toUpperCase();
-        if (s.cat === 'Crypto') return 'BINANCE:' + sym.replace(/USD$/, 'USDT');
-        if (s.cat === 'Major' || s.cat === 'Minor' || s.cat === 'Exotic' || s.cat === 'Metals') {
-          return 'OANDA:' + sym;
-        }
-        if (s.cat === 'Stocks') return 'NASDAQ:' + sym;
-        if (sym === 'USOIL') return 'TVC:USOIL';
-        if (sym === 'UKOIL') return 'TVC:UKOIL';
-        if (sym === 'US30') return 'TVC:DJI';
-        if (sym === 'NAS100') return 'NASDAQ:NDX';
-        if (sym === 'SPX500') return 'SP:SPX';
-        if (sym === 'GER40' || sym === 'DE40') return 'XETR:DAX';
-        if (sym === 'UK100') return 'TVC:UKX';
-        if (sym === 'JP225') return 'TVC:NI225';
-        return sym;
-      }
-
-      function mountTVWidget(container, scriptUrl, config) {
-        if (!container) return;
-        container.classList.add('tradingview-widget-container');
-        container.innerHTML = '<div class="tradingview-widget-container__widget" style="width:100%;height:100%;"></div>';
-        const script = document.createElement('script');
-        script.type = 'text/javascript';
-        script.src = scriptUrl;
-        script.async = true;
-        script.textContent = JSON.stringify(config);
-        container.appendChild(script);
-      }
 
       window.renderIndicatorsLiveTick = function () {
         // Widget TradingView sudah memperbarui harga & indikator secara realtime otomatis
