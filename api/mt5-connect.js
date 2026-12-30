@@ -66,14 +66,40 @@ function getCookie(cookieHeader, name) {
 async function verifyUser(req, sbUrl, sbAnon) {
   const auth = req.headers.authorization || '';
   const bearer = auth.startsWith('Bearer ') ? auth.slice(7).trim() : null;
-  const token = bearer || getCookie(req.headers.cookie, 'sb-access-token');
-  if (!token) return null;
+  const fbToken = bearer || getCookie(req.headers.cookie, 'fb-id-token');
+  const sbToken = getCookie(req.headers.cookie, 'sb-access-token');
 
-  const res = await fetchWithTimeout(`${sbUrl}/auth/v1/user`, {
-    headers: { Authorization: `Bearer ${token}`, apikey: sbAnon }
-  }, 6000);
-  if (!res.ok) return null;
-  return await res.json();
+  // 1. Verifikasi Firebase ID Token (utama) via Google Identity Toolkit REST API
+  const fbApiKey = String(process.env.FIREBASE_API_KEY || '').trim();
+  if (fbToken && fbApiKey) {
+    const res = await fetchWithTimeout(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(fbApiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: fbToken })
+      },
+      6000
+    );
+    if (res.ok) {
+      const data = await res.json().catch(() => null);
+      const fbUser = data && Array.isArray(data.users) ? data.users[0] : null;
+      if (fbUser && fbUser.localId) {
+        return { id: fbUser.localId, email: fbUser.email || '', provider: 'firebase' };
+      }
+    }
+  }
+
+  // 2. Fallback opsional jika masih ada sesi lama Supabase
+  const fallbackToken = sbToken || bearer;
+  if (fallbackToken && sbUrl && sbAnon && !fbApiKey) {
+    const res = await fetchWithTimeout(`${sbUrl}/auth/v1/user`, {
+      headers: { Authorization: `Bearer ${fallbackToken}`, apikey: sbAnon }
+    }, 6000);
+    if (res.ok) return await res.json();
+  }
+
+  return null;
 }
 
 async function fetchUserAccounts(sbUrl, sbHeaders, userId) {

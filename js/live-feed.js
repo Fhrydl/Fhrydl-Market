@@ -290,6 +290,17 @@
     window.dispatchEvent(new CustomEvent('fhrydl:mt5-update', { detail: acc }));
   }
 
+  async function getAuthHeaders(extra = {}) {
+    const headers = { ...extra };
+    try {
+      if (window.FHRYDL_AUTH && typeof window.FHRYDL_AUTH.getIdToken === 'function') {
+        const token = await window.FHRYDL_AUTH.getIdToken(false);
+        if (token) headers.Authorization = `Bearer ${token}`;
+      }
+    } catch (e) {}
+    return headers;
+  }
+
   async function refreshAccount(login = '', check = false) {
     try {
       const targetLogin = login || state.activeLogin || '';
@@ -297,7 +308,8 @@
       if (targetLogin) qs.set('login', targetLogin);
       if (check) qs.set('check', '1');
       const url = '/api/mt5-connect' + (qs.toString() ? '?' + qs.toString() : '');
-      const res = await fetch(url, { cache: 'no-store' });
+      const headers = await getAuthHeaders();
+      const res = await fetch(url, { cache: 'no-store', headers });
       if (res.ok) {
         const data = await res.json();
         if (data && data.ok) {
@@ -325,7 +337,8 @@
       }
       window.dispatchEvent(new CustomEvent('fhrydl:mt5-history', { detail: { history: state.history, login: targetLogin, loading: true, connected: true } }));
       const qs = new URLSearchParams({ history: '1', login: targetLogin });
-      const res = await fetch('/api/mt5-connect?' + qs.toString(), { cache: 'no-store' });
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/mt5-connect?' + qs.toString(), { cache: 'no-store', headers });
       if (!res.ok) {
         window.dispatchEvent(new CustomEvent('fhrydl:mt5-history', { detail: { history: [], login: targetLogin, loading: false, connected: true, error: true } }));
         return [];
@@ -366,9 +379,10 @@
   }
 
   async function connectMt5(login, server, password = '') {
+    const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
     const res = await fetch('/api/mt5-connect', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ login, server, password })
     });
     const data = await res.json();
@@ -395,8 +409,10 @@
       window.dispatchEvent(new CustomEvent('fhrydl:mt5-history', { detail: { history: [], login: '', loading: false, connected: false } }));
       return;
     }
+    const headers = await getAuthHeaders();
     const res = await fetch(`/api/mt5-connect?login=${encodeURIComponent(targetLogin)}`, {
-      method: 'DELETE'
+      method: 'DELETE',
+      headers
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -494,13 +510,16 @@
       .subscribe();
   }
 
-  // FIX: Re-inisialisasi Realtime otomatis setelah user login / bersihkan saat logout
+  // Re-sinkronisasi akun MT5 otomatis setelah user login Firebase / bersihkan saat logout
   window.addEventListener('fhrydl:auth-event', (e) => {
     const ev = e.detail?.event;
     if (ev === 'SIGNED_IN' || ev === 'TOKEN_REFRESHED' || ev === 'INITIAL_SESSION') {
-      initSupabaseRealtime();
+      refreshAccount();
     } else if (ev === 'SIGNED_OUT') {
       cleanupSupabaseRealtime();
+      state.history = [];
+      state.historyLoaded = false;
+      state.historyLogin = '';
       renderAccount(null, []);
     }
   });
@@ -529,6 +548,6 @@
       }
     }, 5000);
     startBinanceWS();
-    initSupabaseRealtime();
+    refreshAccount();
   });
 })();

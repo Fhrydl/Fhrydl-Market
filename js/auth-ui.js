@@ -365,8 +365,8 @@
     setButtonLoading(btn, true, 'Menyimpan password...');
     try {
       await window.FHRYDL_AUTH.updatePassword(newPw);
-      window.FHRYDL_AUTH.clearAuthUrlParams('#dashboard');
-      window.navigateTo('dashboard');
+      window.FHRYDL_AUTH.clearAuthUrlParams('#login');
+      window.navigateTo('login', { auth: 'password-updated' });
     } catch (err) {
       setAlert('resetMsg', 'err', window.FHRYDL_AUTH.translateAuthError(err));
     } finally {

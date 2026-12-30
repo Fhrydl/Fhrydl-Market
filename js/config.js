@@ -1,7 +1,13 @@
-// Konfigurasi Supabase FHRYDL MARKET
-// Isi kedua nilai ini sebelum deploy produksi ke Vercel.
+// Konfigurasi FHRYDL MARKET (Login: Firebase Auth | Database MT5: Supabase lewat /api/mt5-connect)
 window.FHRYDL_CONFIG = {
-  SUPABASE_URL: 'https://ihkmfqrwnawscvlemrwc.supabase.co',
-  SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imloa21mcXJ3bmF3c2N2bGVtcndjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTgzNTUzOTgsImV4cCI6MjExMzkzMTM5OH0.Sv0miH5cXIiS52KqUV5PacBlHnDdWV4icl3cTLCJ0gM',
-  DOMAIN: 'https://fhrydl-market.vercel.app/'
+  DOMAIN: 'https://fhrydl-market.vercel.app/',
+  FIREBASE: {
+    apiKey: 'AIzaSyCFlTWTMS1KjcSUI9px72kGexqvgNRspFg',
+    authDomain: 'fhrydl-markets.firebaseapp.com',
+    projectId: 'fhrydl-markets',
+    storageBucket: 'fhrydl-markets.firebasestorage.app',
+    messagingSenderId: '11648306987',
+    appId: '1:11648306987:web:17ed08f75ce7adf4e6ff6e',
+    measurementId: 'G-W540F804X8'
+  }
 };
