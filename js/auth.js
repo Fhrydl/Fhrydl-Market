@@ -324,6 +324,57 @@
 
     async signInWithGoogle() {
       const auth = ensureAuth();
+      const googleClientId = String(cfg.GOOGLE_CLIENT_ID || '').trim();
+
+      // Mode utama: Google Identity Services langsung tanpa redirect ke firebaseapp.com (tanpa layar putih & garis ungu)
+      if (googleClientId && window.google && window.google.accounts && window.google.accounts.oauth2) {
+        return new Promise((resolve, reject) => {
+          try {
+            const client = window.google.accounts.oauth2.initTokenClient({
+              client_id: googleClientId,
+              scope: 'openid email profile',
+              prompt: 'select_account',
+              error_callback: (err) => {
+                if (err && err.type === 'popup_closed') {
+                  reject(new Error('Login Google dibatalkan. Silakan coba lagi.'));
+                } else {
+                  reject(new Error('Popup login Google diblokir atau gagal dibuka.'));
+                }
+              },
+              callback: async (resp) => {
+                if (!resp || resp.error || !resp.access_token) {
+                  reject(new Error(resp?.error_description || resp?.error || 'Login Google dibatalkan.'));
+                  return;
+                }
+                try {
+                  const credential = window.firebase.auth.GoogleAuthProvider.credential(null, resp.access_token);
+                  const cred = await auth.signInWithCredential(credential);
+                  const fbUser = cred.user;
+                  const token = await fbUser.getIdToken(true);
+                  cachedToken = token;
+                  setAuthCookie(token, 3500);
+                  cachedUser = normalizeUser(fbUser);
+                  lastAuthEvent = 'SIGNED_IN';
+                  window.dispatchEvent(new CustomEvent('fhrydl:auth-event', {
+                    detail: { event: 'SIGNED_IN', session: { access_token: token, user: cachedUser } }
+                  }));
+                  if (typeof window.navigateTo === 'function') {
+                    window.navigateTo('dashboard');
+                  }
+                  resolve({ session: { access_token: token, user: cachedUser }, user: cachedUser });
+                } catch (e) {
+                  reject(e);
+                }
+              }
+            });
+            client.requestAccessToken();
+          } catch (err) {
+            reject(err);
+          }
+        });
+      }
+
+      // Fallback otomatis jika GOOGLE_CLIENT_ID belum diisi di js/config.js
       const provider = new window.firebase.auth.GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
       try {

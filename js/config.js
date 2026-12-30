@@ -1,6 +1,9 @@
 // Konfigurasi FHRYDL MARKET (Login: Firebase Auth | Database MT5: Supabase lewat /api/mt5-connect)
+// Isi GOOGLE_CLIENT_ID dari Firebase Console > Authentication > Sign-in method > Google > Web SDK configuration > Web client ID
+// agar Login Google langsung memakai Google Identity Services tanpa redirect/garis ungu firebaseapp.com.
 window.FHRYDL_CONFIG = {
   DOMAIN: 'https://fhrydl-market.vercel.app/',
+  GOOGLE_CLIENT_ID: '',
   FIREBASE: {
     apiKey: 'AIzaSyCFlTWTMS1KjcSUI9px72kGexqvgNRspFg',
     authDomain: 'fhrydl-markets.firebaseapp.com',
