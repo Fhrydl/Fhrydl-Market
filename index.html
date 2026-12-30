@@ -482,13 +482,23 @@
       </section>
       <section class="page-view hidden" id="page-history" data-route="history">
 <div class="card accent-top">
-  <div class="card-head"><h2>Riwayat Sinyal & Performa</h2><select id="histFilter" onchange="renderHistory()" style="width:auto;min-width:130px"><option value="ALL">Semua Hasil</option><option value="TP HIT">TP HIT</option><option value="SL HIT">SL HIT</option></select></div>
-  <div class="grid-3" style="margin-bottom:14px">
+  <div class="card-head">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <h2>Riwayat &amp; Stats MT5</h2>
+      <span class="pill err" id="histMt5Pill">BELUM TERHUBUNG</span>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <select id="histFilter" onchange="renderHistory()" style="width:auto;min-width:130px"><option value="ALL">Semua Hasil</option><option value="TP HIT">TP HIT</option><option value="SL HIT">SL HIT</option></select>
+      <button type="button" class="btn sm secondary" id="histRefreshBtn" onclick="refreshMt5History()">Refresh</button>
+    </div>
+  </div>
+  <div class="grid-kpi" style="margin-bottom:14px">
     <div class="kpi-card green"><span class="kpi-label">Total Profit Pips</span><span class="kpi-value" id="histTotalPips">+0</span></div>
+    <div class="kpi-card amber"><span class="kpi-label">Profit Bersih</span><span class="kpi-value" id="histTotalProfit">$0.00</span></div>
     <div class="kpi-card cyan"><span class="kpi-label">Win Rate</span><span class="kpi-value" id="histWinRate">0%</span></div>
     <div class="kpi-card"><span class="kpi-label">Total Trade</span><span class="kpi-value" id="histCount">0</span></div>
   </div>
-  <div class="table-wrap"><table><thead><tr><th>Tanggal</th><th>Simbol</th><th>TF</th><th>Arah</th><th>Entry</th><th>Exit</th><th>Pips</th><th>Status</th></tr></thead><tbody id="historyBody"></tbody></table></div>
+  <div class="table-wrap"><table><thead><tr><th>Tanggal</th><th>Simbol</th><th>Arah</th><th>Lot</th><th>Entry</th><th>Exit</th><th>Pips</th><th>Profit</th><th>Status</th></tr></thead><tbody id="historyBody"></tbody></table></div>
 </div>
       </section>
       <section class="page-view hidden" id="page-calculator" data-route="calculator">

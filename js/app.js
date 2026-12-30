@@ -1031,41 +1031,125 @@ const symName = (window.FHRYDL_LIVE && window.FHRYDL_LIVE.normalizeSymbol)
       };
       if (window.FHRYDL_LIVE) window.FHRYDL_LIVE.refreshAccount();
     }
-   if (PAGE === 'history') {
+    if (PAGE === 'history') {
+      let histLoading = false;
+      let histError = false;
+
+      const fmtHistMoney = (val, cur = 'USD') => {
+        const n = Number(val || 0);
+        const sym = cur === 'EUR' ? '€' : cur === 'GBP' ? '£' : '$';
+        return `${n < 0 ? '-' : ''}${sym}${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      };
+
       window.renderHistory = function () {
-        const f = document.getElementById('histFilter').value;
-        const sourceList = (Array.isArray(state.history) && state.history.length) ? state.history : [];
+        const f = (document.getElementById('histFilter') || {}).value || 'ALL';
+        const acc = (window.FHRYDL_LIVE && window.FHRYDL_LIVE.state && window.FHRYDL_LIVE.state.account) || state.mt5 || null;
+        const isConnected = Boolean(acc && acc.connected && acc.login);
+        const cur = (acc && acc.currency) || 'USD';
+
+        const pill = document.getElementById('histMt5Pill');
+        if (pill) {
+          if (isConnected) {
+            pill.className = 'pill live';
+            pill.textContent = `MT5 #${acc.login}${acc.server ? ' · ' + acc.server : ''}`;
+          } else {
+            pill.className = 'pill err';
+            pill.textContent = 'BELUM TERHUBUNG';
+          }
+        }
+
+        const sourceList = isConnected && Array.isArray(state.history) ? state.history : [];
         const rows = sourceList.filter(h => f === 'ALL' || h.status === f);
         const totalPips = Number(sourceList.reduce((a, b) => a + Number(b.pips || 0), 0).toFixed(1));
-        const wins = sourceList.filter(h => Number(h.pips || 0) > 0 || Number(h.profit || 0) > 0);
-        document.getElementById('histTotalPips').textContent = (totalPips >= 0 ? '+' : '') + totalPips;
-        document.getElementById('histWinRate').textContent = sourceList.length ? Math.round((wins.length / sourceList.length) * 100) + '%' : '0%';
-        document.getElementById('histCount').textContent = sourceList.length;
+        const totalProfit = sourceList.reduce((a, b) => a + Number(b.profit || 0), 0);
+        const wins = sourceList.filter(h => Number(h.profit || 0) >= 0 && (Number(h.profit || 0) > 0 || Number(h.pips || 0) > 0));
+
+        const pipsEl = document.getElementById('histTotalPips');
+        if (pipsEl) pipsEl.textContent = (totalPips >= 0 ? '+' : '') + totalPips;
+        const profitEl = document.getElementById('histTotalProfit');
+        if (profitEl) profitEl.textContent = fmtHistMoney(totalProfit, cur);
+        const wrEl = document.getElementById('histWinRate');
+        if (wrEl) wrEl.textContent = sourceList.length ? Math.round((wins.length / sourceList.length) * 100) + '%' : '0%';
+        const cntEl = document.getElementById('histCount');
+        if (cntEl) cntEl.textContent = sourceList.length;
+
         const tbody = document.getElementById('historyBody');
+        if (!tbody) return;
+
+        if (!isConnected) {
+          tbody.innerHTML = '<tr><td colspan="9" class="muted">Akun MT5 belum ditautkan. <a href="#mt5" onclick="return navigateTo(\'mt5\', null, event)">Tautkan akun MT5</a> untuk melihat riwayat &amp; statistik asli.</td></tr>';
+          return;
+        }
+        if (histLoading) {
+          tbody.innerHTML = `<tr><td colspan="9" class="muted">Memuat riwayat transaksi dari akun MT5 #${acc.login}...</td></tr>`;
+          return;
+        }
+        if (histError && !rows.length) {
+          tbody.innerHTML = `<tr><td colspan="9" class="muted">Gagal memuat riwayat dari akun MT5 #${acc.login}. Klik <strong>Refresh</strong> untuk mencoba lagi.</td></tr>`;
+          return;
+        }
         if (!rows.length) {
-          tbody.innerHTML = '<tr><td colspan="8" class="muted">Belum ada riwayat transaksi tertutup pada akun MT5.</td></tr>';
+          tbody.innerHTML = `<tr><td colspan="9" class="muted">Belum ada riwayat transaksi tertutup (90 hari terakhir) pada akun MT5 #${acc.login}.</td></tr>`;
           return;
         }
         tbody.innerHTML = rows.map(h => {
           const symLabel = h.symbol + (h.raw_symbol && h.raw_symbol !== h.symbol ? ` <span class="muted" style="font-size:0.72em">(${h.raw_symbol})</span>` : '');
           const pNum = Number(h.pips || 0);
-          return `<tr><td class="num">${h.date}</td><td><strong>${symLabel}</strong></td><td>${h.tf}</td><td><span class="badge ${h.dir==='BUY'?'buy':'sell'}">${h.dir}</span></td><td class="num">${h.entry}</td><td class="num">${h.exit}</td><td class="num ${pNum>=0?'text-good':'text-bad'}">${pNum>=0?'+':''}${pNum}</td><td><span class="badge ${h.status==='TP HIT'?'buy':'sell'}">${h.status}</span></td></tr>`;
+          const profNum = Number(h.profit || 0);
+          const lotVal = Number(h.volume || 0) > 0 ? Number(h.volume).toFixed(2) : '-';
+          return `<tr><td class="num">${h.date}</td><td><strong>${symLabel}</strong></td><td><span class="badge ${h.dir==='BUY'?'buy':'sell'}">${h.dir}</span></td><td class="num">${lotVal}</td><td class="num">${h.entry}</td><td class="num">${h.exit}</td><td class="num ${pNum>=0?'text-good':'text-bad'}">${pNum>=0?'+':''}${pNum}</td><td class="num ${profNum>=0?'text-good':'text-bad'}">${fmtHistMoney(profNum, cur)}</td><td><span class="badge ${h.status==='TP HIT'?'buy':'sell'}">${h.status}</span></td></tr>`;
         }).join('');
       };
+
+      window.refreshMt5History = async function () {
+        if (!window.FHRYDL_LIVE || !window.FHRYDL_LIVE.loadMt5History) return;
+        const btn = document.getElementById('histRefreshBtn');
+        if (btn) btn.disabled = true;
+        try {
+          if (window.FHRYDL_LIVE.refreshAccount) await window.FHRYDL_LIVE.refreshAccount();
+          await window.FHRYDL_LIVE.loadMt5History('', true);
+        } finally {
+          if (btn) btn.disabled = false;
+        }
+      };
+
       if (!histListenerBound) {
         histListenerBound = true;
         window.addEventListener('fhrydl:mt5-history', e => {
-     if (Array.isArray(e.detail)) {
-  state.history = e.detail;
-  if (PAGE === 'history' && window.renderHistory) renderHistory();
-}
+          const detail = e.detail;
+          if (Array.isArray(detail)) {
+            state.history = detail;
+            histLoading = false;
+            histError = false;
+          } else if (detail && typeof detail === 'object') {
+            if (Array.isArray(detail.history)) state.history = detail.history;
+            histLoading = Boolean(detail.loading);
+            histError = Boolean(detail.error);
+          }
+          if (PAGE === 'history' && window.renderHistory) renderHistory();
+        });
+        window.addEventListener('fhrydl:mt5-update', e => {
+          state.mt5 = e.detail || null;
+          if (PAGE === 'history' && window.renderHistory) renderHistory();
         });
       }
-      if (window.FHRYDL_LIVE && window.FHRYDL_LIVE.state && window.FHRYDL_LIVE.state.historyLoaded && window.FHRYDL_LIVE.state.history.length) {
-        state.history = window.FHRYDL_LIVE.state.history;
+
+      if (window.FHRYDL_LIVE && window.FHRYDL_LIVE.state) {
+        const activeAcc = window.FHRYDL_LIVE.state.account;
+        if (activeAcc) state.mt5 = activeAcc;
+        if (activeAcc && window.FHRYDL_LIVE.state.historyLoaded && window.FHRYDL_LIVE.state.historyLogin === String(activeAcc.login)) {
+          state.history = window.FHRYDL_LIVE.state.history;
+        } else {
+          state.history = [];
+        }
       }
+
       renderHistory();
-      if (window.FHRYDL_LIVE && window.FHRYDL_LIVE.loadMt5History) {
+      if (window.FHRYDL_LIVE && window.FHRYDL_LIVE.refreshAccount) {
+        window.FHRYDL_LIVE.refreshAccount().then(() => {
+          if (window.FHRYDL_LIVE.loadMt5History) window.FHRYDL_LIVE.loadMt5History();
+        });
+      } else if (window.FHRYDL_LIVE && window.FHRYDL_LIVE.loadMt5History) {
         window.FHRYDL_LIVE.loadMt5History();
       }
     }

@@ -38,6 +38,7 @@
     accounts: [],
     history: [],
     historyLoaded: false,
+    historyLogin: '',
     activeLogin: localStorage.getItem('fhrydl_active_mt5_login') || '',
     isLive: false,
     sources: new Set(),
@@ -308,30 +309,56 @@
     return null;
   }
 
-  async function loadMt5History(login = '') {
+  async function loadMt5History(login = '', force = false) {
     try {
-      const targetLogin = login || state.activeLogin || '';
-      const qs = new URLSearchParams({ history: '1' });
-      if (targetLogin) qs.set('login', targetLogin);
-      const res = await fetch('/api/mt5-connect?' + qs.toString(), { cache: 'no-store' });
-      if (!res.ok) return [];
-      const data = await res.json();
-      if (data && data.ok && Array.isArray(data.history)) {
-        state.history = data.history;
+      const targetLogin = String(login || state.activeLogin || (state.account && state.account.login) || '').trim();
+      if (!targetLogin) {
+        state.history = [];
         state.historyLoaded = true;
-        window.dispatchEvent(new CustomEvent('fhrydl:mt5-history', { detail: data.history }));
-        return data.history;
+        state.historyLogin = '';
+        window.dispatchEvent(new CustomEvent('fhrydl:mt5-history', { detail: { history: [], login: '', loading: false, connected: false } }));
+        return [];
       }
-    } catch (e) {}
+      if (!force && state.historyLoaded && state.historyLogin === targetLogin) {
+        window.dispatchEvent(new CustomEvent('fhrydl:mt5-history', { detail: { history: state.history, login: targetLogin, loading: false, connected: true } }));
+        return state.history;
+      }
+      window.dispatchEvent(new CustomEvent('fhrydl:mt5-history', { detail: { history: state.history, login: targetLogin, loading: true, connected: true } }));
+      const qs = new URLSearchParams({ history: '1', login: targetLogin });
+      const res = await fetch('/api/mt5-connect?' + qs.toString(), { cache: 'no-store' });
+      if (!res.ok) {
+        window.dispatchEvent(new CustomEvent('fhrydl:mt5-history', { detail: { history: [], login: targetLogin, loading: false, connected: true, error: true } }));
+        return [];
+      }
+      const data = await res.json();
+      if (data && data.ok) {
+        if (data.account) {
+          renderAccount(data.account, Array.isArray(data.accounts) ? data.accounts : null);
+        }
+        const list = Array.isArray(data.history) ? data.history : [];
+        state.history = list;
+        state.historyLoaded = true;
+        state.historyLogin = targetLogin;
+        window.dispatchEvent(new CustomEvent('fhrydl:mt5-history', { detail: { history: list, login: targetLogin, loading: false, connected: Boolean(data.account && data.account.connected) } }));
+        return list;
+      }
+      window.dispatchEvent(new CustomEvent('fhrydl:mt5-history', { detail: { history: [], login: targetLogin, loading: false, connected: true, error: true } }));
+    } catch (e) {
+      window.dispatchEvent(new CustomEvent('fhrydl:mt5-history', { detail: { history: [], login: String(login || state.activeLogin || ''), loading: false, connected: Boolean(state.account && state.account.connected), error: true } }));
+    }
     return [];
   }
 
   async function selectAccount(login) {
     state.activeLogin = String(login);
+    state.history = [];
+    state.historyLoaded = false;
+    state.historyLogin = '';
     try { localStorage.setItem('fhrydl_active_mt5_login', state.activeLogin); } catch (e) {}
     const found = state.accounts.find(a => String(a.login) === state.activeLogin) || null;
     if (found) renderAccount(found, state.accounts);
     await refreshAccount(state.activeLogin, true);
+    await loadMt5History(state.activeLogin, true);
   }
 
   async function removeSavedAccount(login) {
@@ -348,14 +375,24 @@
     if (!res.ok || !data.ok) {
       throw new Error(data.error || 'Gagal menautkan akun MT5');
     }
+    state.history = [];
+    state.historyLoaded = false;
+    state.historyLogin = '';
     renderAccount(data.account, Array.isArray(data.accounts) ? data.accounts : null);
+    if (data.account && data.account.login) {
+      loadMt5History(data.account.login, true);
+    }
     return data;
   }
 
   async function disconnectMt5(login) {
     const targetLogin = login || (state.account && state.account.login) || '';
     if (!targetLogin) {
+      state.history = [];
+      state.historyLoaded = false;
+      state.historyLogin = '';
       renderAccount(null, []);
+      window.dispatchEvent(new CustomEvent('fhrydl:mt5-history', { detail: { history: [], login: '', loading: false, connected: false } }));
       return;
     }
     const res = await fetch(`/api/mt5-connect?login=${encodeURIComponent(targetLogin)}`, {
@@ -365,11 +402,19 @@
     if (!res.ok) {
       throw new Error(data.error || 'Gagal memutuskan akun MT5');
     }
+    state.history = [];
+    state.historyLoaded = false;
+    state.historyLogin = '';
     if (state.activeLogin === String(targetLogin)) {
       state.activeLogin = data.account ? String(data.account.login) : '';
       try { localStorage.setItem('fhrydl_active_mt5_login', state.activeLogin); } catch (e) {}
     }
     renderAccount(data.account || null, Array.isArray(data.accounts) ? data.accounts : []);
+    if (data.account && data.account.login) {
+      loadMt5History(data.account.login, true);
+    } else {
+      window.dispatchEvent(new CustomEvent('fhrydl:mt5-history', { detail: { history: [], login: '', loading: false, connected: false } }));
+    }
   }
 
   function cleanupSupabaseRealtime() {
